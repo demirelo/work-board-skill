@@ -82,6 +82,12 @@ details.fold>summary::before{content:"▸";color:var(--muted);font-size:12px;tra
 details.fold[open]>summary::before{transform:rotate(90deg)}
 details.fold>.list{margin-top:10px}
 .outcome{font-size:14px}
+/* Project filter: one board for every project, viewed one project at a time if wanted. */
+.proj{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.proj .lab{font:12px/1 var(--mono);color:var(--muted);margin-right:2px}
+.proj button{font:500 13px/1 var(--mono);color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:6px 10px;cursor:pointer;min-height:32px}
+.proj button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.proj button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 
 <div class="wrap">
@@ -90,6 +96,7 @@ details.fold>.list{margin-top:10px}
     <p class="muted" id="subtitle">What needs you, then every job and whom it waits for. Updated by Claude.</p>
     <span class="stamp" id="stamp">Loading…</span>
     <span class="beat" id="beat"></span>
+    <div class="proj" id="proj" role="group" aria-label="Show project"></div>
   </header>
 </div>
 <nav aria-label="Sections"><div class="links" id="nav"></div></nav>
@@ -314,6 +321,24 @@ details.fold>.list{margin-top:10px}
   }
 
   let needs=[],jobs=[],meta=null,got={needs:false,jobs:false};
+  // A record's project: its own 'project' field, else the id prefix before the first dash ("acme-..." -> acme).
+  const projOf=x=>String(x.project||(String(x.id).includes('-')?String(x.id).split('-')[0]:'other')).toLowerCase();
+  const fromHash=()=>{const m=/(?:^#|&)project=([A-Za-z0-9_.~-]+)/.exec(location.hash);return m?m[1].toLowerCase():null};
+  let proj=fromHash();
+  if(!proj){try{proj=localStorage.getItem('wb-project')}catch(e){proj=null}}
+  proj=proj||'all';
+  function setProj(p){proj=p;try{localStorage.setItem('wb-project',p)}catch(e){}render()}
+  window.addEventListener('hashchange',()=>{const p=fromHash();if(p&&p!==proj)setProj(p)});
+  function projBar(){
+    const all=[...new Set([...needs,...jobs].map(projOf))].sort();
+    const box=$('proj');box.replaceChildren();
+    if(all.length<2&&proj==='all')return;
+    box.append(el('span','lab','Show'));
+    ['all',...all].forEach(p=>{
+      const b=el('button',null,p==='all'?'All projects':p);b.type='button';
+      b.setAttribute('aria-pressed',p===proj?'true':'false');b.onclick=()=>setProj(p);box.append(b);
+    });
+  }
   function beat(){
     const b=$('beat');
     if(!meta||!meta.checkedAt){b.textContent='';return}
@@ -324,6 +349,13 @@ details.fold>.list{margin-top:10px}
   }
   function render(){
     if(!got.needs||!got.jobs)return;
+    projBar();
+    const keep=x=>proj==='all'||projOf(x)===proj;
+    const needsAll=needs, jobsAll=jobs;
+    const needs_=needsAll.filter(keep), jobs_=jobsAll.filter(keep);
+    renderLists(needs_,jobs_);
+  }
+  function renderLists(needs,jobs){
     const openNeeds=needs.filter(n=>n.status!=='answered')
       .sort((a,b)=>(PRI[a.priority]??1)-(PRI[b.priority]??1)||(when(a.askedAt)||0)-(when(b.askedAt)||0));
     const waiting=needs.filter(n=>n.status==='answered'&&n.answeredVia==='board'&&n.pickedUp!==true);
@@ -346,7 +378,7 @@ details.fold>.list{margin-top:10px}
     $('c-dec').textContent=decided.length;$('c-done').textContent=g.done.length;$('c-back').textContent=g.backlog.length;
     const n=openNeeds.length;
     nav({'s-you':n,'s-ans':waiting.length,'s-block':g.blocked.length,'s-run':g.working.length,'s-wait':g.you.length+g.waiting.length,'s-dec':decided.length,'s-done':g.done.length,'s-back':g.backlog.length});
-    $('stamp').textContent=(n?n+(n===1?' item needs you':' items need you'):'Nothing needs you')+' · '+g.working.length+' working · '+g.blocked.length+' blocked';
+    $('stamp').textContent=(proj!=='all'?proj+': ':'')+(n?n+(n===1?' item needs you':' items need you'):'Nothing needs you')+' · '+g.working.length+' working · '+g.blocked.length+' blocked';
     beat();
   }
   async function start(){
@@ -356,10 +388,35 @@ details.fold>.list{margin-top:10px}
     try{const user=await window.claude.use('user');canAnswer=!!(user&&user.canEdit())}catch(e){canAnswer=false}
     try{comments=await window.claude.use('comments')}catch(e){comments=null}
     const onErr=e=>{clearTimeout(timer);$('stamp').textContent='The board data could not load ('+(e&&e.code||'error')+').'};
-    db.collection('needs').onSnapshot(s=>{if(!s.metadata.fromCache)clearTimeout(timer);needs=s.docs.map(d=>Object.assign({id:d.id},d.data()));got.needs=true;render()},onErr);
-    db.collection('jobs').onSnapshot(s=>{if(!s.metadata.fromCache)clearTimeout(timer);jobs=s.docs.map(d=>Object.assign({id:d.id},d.data()));got.jobs=true;render()},onErr);
-    db.doc('meta/board').onSnapshot(d=>{const b=d.exists?d.data():{};if(b.title){$('title').textContent=b.title;document.title=b.title}if(b.subtitle)$('subtitle').textContent=b.subtitle},()=>{});
-    db.doc('meta/claude').onSnapshot(d=>{meta=d.exists?d.data():null;beat()},()=>{});
+    const onNeeds=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);needs=s.docs.map(d=>Object.assign({id:d.id},d.data()));got.needs=true;render()};
+    const onJobs=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);jobs=s.docs.map(d=>Object.assign({id:d.id},d.data()));got.jobs=true;render()};
+    const onBoard=d=>{const b=d.exists?d.data():{};if(b.title){$('title').textContent=b.title;document.title=b.title}if(b.subtitle)$('subtitle').textContent=b.subtitle};
+    const onMeta=d=>{meta=d.exists?d.data():null;beat()};
+    // A live subscription can die silently after sleep or a network change, so new
+    // cards never appear. Re-subscribe when the page comes back or the network
+    // returns, and re-read every 10 minutes as a fallback. These are small database
+    // reads by the page; they use no Claude usage and stop while the tab is hidden.
+    let subs=[];
+    function subscribe(){
+      subs.forEach(u=>{try{if(typeof u==='function')u()}catch(e){}});
+      subs=[
+        db.collection('needs').onSnapshot(onNeeds,onErr),
+        db.collection('jobs').onSnapshot(onJobs,onErr),
+        db.doc('meta/board').onSnapshot(onBoard,()=>{}),
+        db.doc('meta/claude').onSnapshot(onMeta,()=>{})
+      ];
+    }
+    async function poll(){
+      try{onNeeds(await db.collection('needs').get())}catch(e){}
+      try{onJobs(await db.collection('jobs').get())}catch(e){}
+      try{onMeta(await db.doc('meta/claude').get())}catch(e){}
+    }
+    subscribe();
+    const revive=()=>{if(document.visibilityState!=='hidden'){subscribe();poll()}};
+    document.addEventListener('visibilitychange',revive);
+    window.addEventListener('online',revive);
+    window.addEventListener('focus',revive);
+    setInterval(()=>{if(document.visibilityState!=='hidden')poll()},600e3);
     // Keep relative times ("12 min ago", stale marks) honest without a reload.
     setInterval(render,60e3);
   }

@@ -17,7 +17,12 @@ in chat, and they can see what you are doing without asking. A board only
 helps if it is current: a question asked only in chat, or a job left at
 "working" after it finished, breaks that trust.
 
-The page template is `assets/board.html`. Its data lives in the artifact's
+The page template is `assets/board.html`. It keeps itself current: live
+subscriptions, re-subscribed on focus, visibility and network changes, plus a
+10-minute re-read while the tab is visible (page database reads only, no
+Claude usage). A "Show" row filters the board to one project at a
+time (see the project filter in `references/schema.md`), so always prefix ids
+with the project. Its data lives in the artifact's
 database, which you read and write with the `ArtifactData` tool (load it with
 ToolSearch `select:ArtifactData` if it is deferred). Field shapes are in
 `references/schema.md`; read it before your first write in a session.
@@ -105,6 +110,12 @@ job; a guessed past time marks a fresh job stale.
 Every decision the user must make becomes a `needs` card, even when you also
 ask in chat. The chat question and the card say the same thing.
 
+**End-of-turn check.** Before you send a reply that asks the user anything
+("Shall I…?", "Which…?", a yes/no offer), write the card in that same turn.
+This includes questions that come up mid-task and offers like "say X if you
+want Y". A reply with a question and no matching open card is the most common
+way the "Needs you" list goes empty while the user still owes answers.
+
 - `doc_id`: short kebab-case topic (`db-migration-window`).
 - `question`: one line ending in "?". Name the choice, not the background.
 - `context`: 2–5 short sentences: what you found, the evidence (numbers with
@@ -116,6 +127,7 @@ ask in chat. The chat question and the card say the same thing.
 - `priority`: `now` (blocks running work), `today`, or `later`.
 - `blocks`: what waits on the answer, if anything.
 - `status: "open"`, `askedAt` (ISO time).
+- A card has only two statuses: `open` and `answered`. Close a card with `status: "answered"` plus `pickedUp: true`; never write `done`, `closed` or any other value, because the page shows every status except `answered` as an open question.
 
 One decision per card. The page also offers "Other answer…", so you do not
 need a catch-all option.

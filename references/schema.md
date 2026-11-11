@@ -17,6 +17,7 @@ Claude (via ArtifactData) write. Every write to an existing document needs
 | blocks | string | what waits on the answer (optional) |
 | link | string | evidence file or URL (optional) |
 | session | string | the creating session's name; the wake-up message is addressed to it, other sessions ignore the card |
+| project | string | optional; the page's project filter uses it, else the id prefix before the first dash |
 | status | `open` \| `answered` | |
 | askedAt | ISO string | older cards may have "2 Nov" text |
 | answer | string | the chosen option label, or free text from "Other" |
@@ -42,6 +43,7 @@ answeredAt, pickedUp: false`. Claude writes everything else.
 | updatedAt | ISO string | older than 12 h shows as stale |
 | link | string | PR, run or evidence (optional) |
 | order | number | lower first within a group (optional) |
+| project | string | optional; the page's project filter uses it, else the id prefix before the first dash |
 
 Stages and the group the page shows them in:
 
@@ -69,3 +71,11 @@ page shows "Claude checked N min ago" and turns it red after 45 minutes.
 
 `{title, subtitle}` — shown as the page heading and subtitle. Missing fields
 keep the defaults ("Work board", "What needs you, then every job…").
+
+## Project filter
+
+One board serves every project. The page shows a "Show" row of toggles
+(All projects, then one per project) when records come from two or more
+projects. A record's project is its `project` field, else the id prefix
+before the first dash (`acme-ci-run` -> `acme`). The choice is
+kept per browser (localStorage) and can be set by link: `#project=acme`.
