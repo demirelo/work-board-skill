@@ -1,0 +1,18 @@
+{
+ "status": "answered",
+ "question": "Which cache TTL for the product page?",
+ "context": "p95 is 420 ms without a cache (measured with k6, 200 users).",
+ "options": [
+  "5 minutes",
+  "1 hour"
+ ],
+ "recommendFirst": true,
+ "priority": "today",
+ "askedAt": "2026-11-02T09:00:00Z",
+ "session": "Acme - cache work",
+ "sessionId": "local_2222bbbb",
+ "answer": "5 minutes",
+ "answeredVia": "board",
+ "answeredAt": "2026-11-02T09:30:00Z",
+ "pickedUp": false
+}

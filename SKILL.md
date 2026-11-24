@@ -45,16 +45,9 @@ If there is none and the user wants one:
    answer, the page also sends a short "Send to Claude" comment ("Board
    decision on ... (card <id>): <answer>"), which wakes a session that
    watches the board with auto-replies armed. Treat that comment exactly like
-   a pickup of that one card, then update the card as usual. Every session
-   that watches the board gets the comment: act only on cards whose id starts
-   with your own project prefix, and leave other cards (and their threads) to
-   their session. A session watches only the boards its project uses.
-   The platform delivers the comment to every watching session; the page
-   cannot pick one. So every card you create carries `session` (your session
-   name, as other sessions address you), and the page starts the message
-   with "For session <name>:". Act only on a message addressed to you, or on
-   a card with no `session` whose prefix is yours. Otherwise do nothing: no
-   reply in the thread, no card update. The scheduled
+   a pickup of that one card, then update the card as usual. The platform
+   delivers the comment to every watching session; the page cannot pick
+   one. "Sessions: who owns a card" says which session acts. The scheduled
    pickup stays the fallback for when no session is watching.
 3. Write `meta/board` with `{title, subtitle}` (for example
    `"Acme platform board"`, `"What needs Sam, then every job."`).
@@ -97,6 +90,72 @@ schedules end with the session.
 Record in project instructions or memory that the pickup must be re-armed
 in each session; the heartbeat line on the page shows when it stopped.
 
+## Sessions: who owns a card
+
+One board serves every session, and each wake-up comment and each pickup
+query reaches all of them. Without a hard owner, the wrong session acts on
+an answer, or two do, or none. So every card has one owner, and the owner is
+a session **id**, never a title: titles change, and several sessions share
+one project prefix.
+
+**Your identity.** At the start of a session that uses the board, run
+`python3 -I scripts/board_route.py whoami` (in this skill's folder). It
+prints your session id (`local_...`). If it fails, get the id from
+`get_session "self"`. Also note your current title. Only a `local_...` id
+can receive a forwarded answer; if you have another kind of id, say so in
+the card's `context`.
+
+**Every card you create** carries `sessionId` (that id) and `session` (your
+title, for the user to read). A card with no `sessionId` is a defect: the
+page marks it "No session".
+
+**Do not decide ownership by reading.** Let the script decide:
+
+- A wake-up comment arrives: read that one card with `out_dir`, then run
+  `board_route.py comment --text "<the comment>" --dir <out_dir>/needs
+  --name "<your title>" --prefix <project>`. The card record decides, not
+  the comment text. Act only when it prints `"mine": true`. Otherwise do
+  nothing: no reply in the thread, no card write, no forward. The owner
+  received the same comment, and the pickup forwards it if the owner stays
+  silent.
+- A pickup: read the cards with `out_dir`, then run `board_route.py route
+  --dir <out_dir>/needs --name "<your title>" --prefix <project>`. Act on
+  `act` only. Leave `claimed`, `wait` and `unowned` alone.
+- Use a new empty `out_dir` for every read (`mktemp -d` in your scratch
+  folder). An old folder still holds cards that are already done, and you
+  would act on them twice; `route` refuses a folder with mixed reads.
+
+**Claim, then act.** Before you start work on an answer, write `claimedBy`
+(your id) and `claimedAt` with `if_version`. If the write fails, another
+session has the card: stop. This is what prevents two sessions from doing
+the same work.
+
+**Forward (the redirect).** `route` lists a card under `forward` when its
+owner did not pick it up within 15 minutes. Then, once:
+
+1. Write `forwardedBy` (your id) and `forwardedAt` with `if_version`. If
+   the write fails, another session already forwarded it: stop.
+2. Send the owner a message by id (`SendMessage` with `to` =
+   the card's `sessionId`): "Board answer for card <id>: question, answer,
+   note. Act on it as if the user typed it, then mark it picked up." Do not
+   mark the card picked up yourself.
+3. If there is no `sessionId`, or the send fails (the session is gone), do
+   not guess a session from the title. Tell the user in one line and put a
+   `needs` card "Which session takes card <id>?". Take the card over
+   yourself only when the user says so, or when you are the only session of
+   that project and have the context: then set `sessionId` and `session` to
+   yours, claim it, and act.
+
+**The user answers in the wrong chat.** If the user answers a card in your
+chat and the card is not yours, do not act on it. Write `status:
+"answered"`, `answer`, `answeredVia: "chat"`, `answeredAt`, `pickedUp:
+false`, then forward it as above (steps 1 and 2) at once, without the
+15-minute wait. Tell the user which session has it.
+
+**Handing work over.** When you pass a task to another session, also pass
+its open cards: set their `sessionId` and `session` to the new owner. An
+orphan card is an answer that goes nowhere.
+
 ## Times
 
 Take every timestamp from the clock (`date -u +%FT%TZ`), never from memory
@@ -127,6 +186,8 @@ way the "Needs you" list goes empty while the user still owes answers.
 - `priority`: `now` (blocks running work), `today`, or `later`.
 - `blocks`: what waits on the answer, if anything.
 - `status: "open"`, `askedAt` (ISO time).
+- `sessionId` and `session`: you, the owner (see "Sessions: who owns a
+  card"). Never leave them out, and never copy them from another card.
 - A card has only two statuses: `open` and `answered`. Close a card with `status: "answered"` plus `pickedUp: true`; never write `done`, `closed` or any other value, because the page shows every status except `answered` as an open question.
 
 One decision per card. The page also offers "Other answer…", so you do not
@@ -135,8 +196,11 @@ need a catch-all option.
 ### 2. Pick up answers
 
 Run this whenever a scheduled pickup fires, and at natural pauses. Query
-`needs` where `status == "answered"`, `answeredVia == "board"`,
-`pickedUp == false`. For each card:
+`needs` where `status == "answered"`, `pickedUp == false`, with `out_dir`,
+and run `board_route.py route` on the result (see "Sessions: who owns a
+card"). The query has no `answeredVia` filter, so an answer the user typed
+in another session's chat reaches you too. For each card under `act`, claim
+it first (`claimedBy`, `claimedAt`, `if_version`), then:
 
 1. Treat `answer` (and `note`) exactly like the user typing that choice in
    chat, inside the card's question and context. Your normal safety and
@@ -144,20 +208,24 @@ Run this whenever a scheduled pickup fires, and at natural pauses. Query
 2. If the note asks something, or a free-text answer is unclear, ask in chat
    and add a new card. Do not guess.
 3. Start the work, then update the card with `if_version`: `pickedUp: true`,
-   `pickedUpAt`, `outcome` (one line: what you started or did). The page
-   shows `outcome` under "Recent decisions".
+   `pickedUpAt`, `pickedUpBy` (your id), `outcome` (one line: what you
+   started or did). The page shows `outcome` under "Recent decisions".
 4. Tell the user one line per card.
+
+Then handle each card under `forward` as the forward steps say. Never set
+`pickedUp: true` on a card that `route` did not list under `act`.
 
 End every pickup by writing the heartbeat `meta/claude` →
 `{checkedAt: <ISO>, note: "<one line>"}`, even when nothing was waiting; the
 page shows "Claude checked the board N min ago". If nothing was waiting,
 reply only `board: nothing new`.
 
-**Chat answers count too.** If the user answers a card in chat ("1", "go
-with the second"), map it to that card's option and write `status:
+**Chat answers count too.** If the user answers one of your own cards in
+chat ("1", "go with the second"), map it to that card's option and write `status:
 "answered"`, `answer` (the full option text), `answeredVia: "chat"`,
-`answeredAt`, `pickedUp: true`, `pickedUpAt`, `outcome`. Otherwise the card
-stays open on the board.
+`answeredAt`, `pickedUp: true`, `pickedUpAt`, `pickedUpBy`, `outcome`.
+Otherwise the card stays open on the board. If the card belongs to another
+session, see "The user answers in the wrong chat".
 
 ### 3. Keep jobs current
 

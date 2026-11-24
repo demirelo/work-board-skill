@@ -54,6 +54,14 @@ It is a private claude.ai artifact: only you, until you share it from the
 page's Share menu. Everyone you share it with can read it; only you (the
 owner or editors) and Claude can change it. Never put secrets on it.
 
+**I run several Claude sessions on one board. Which one gets my answer?**
+The session that asked. Every card stores the id of its session, and
+`scripts/board_route.py` decides ownership on that id (session titles
+change). Another session that sees the answer leaves it alone; if the owner
+stays silent for 15 minutes, it sends the answer to the owner once. A card
+with no session shows a "No session" mark. Tests:
+`python3 -I scripts/test_board_route.py`.
+
 **How does Claude see my answers?**
 At once, when a Claude session watches the board: confirming an answer also
 sends a short "Send to Claude" comment that wakes that session (the page's

@@ -216,8 +216,9 @@ details.fold>.list{margin-top:10px}
     try{
       if(!comments||await comments.canSendToClaude()!=='available')return;
       const anchor=await anchorP;if(!anchor)return;
-      // Every watching session receives this; the session tag tells the right one to act and the rest to stay silent.
-      let text=(n.session?'For session '+String(n.session).slice(0,120)+': ':'')+'Board decision on "'+(n.question||n.id).slice(0,300)+'" (card '+n.id+'): '+data.answer;
+      // Every watching session receives this. The id in brackets names the one that acts; a title alone can change.
+      const sid=/^[A-Za-z0-9_.:-]{1,80}$/.test(n.sessionId||'')?' ['+n.sessionId+']':'';
+      let text=((n.session||sid)?'For session '+String(n.session||'').slice(0,120)+sid+': ':'')+'Board decision on "'+(n.question||n.id).slice(0,300)+'" (card '+n.id+'): '+data.answer;
       if(data.note)text+='\nNote: '+data.note;
       await comments.sendToClaude({anchor,text:text.slice(0,2000)});
     }catch(e){}
@@ -245,7 +246,8 @@ details.fold>.list{margin-top:10px}
     else r.append(el('span','chip you','Decision'));
     r.append(el('span','title',n.question||n.id));c.append(r);
     if(n.blocks)c.append(el('p','blocks','Blocks: '+n.blocks));
-    if(n.session)c.append(el('p','meta','Session: '+n.session));
+    if(n.session||n.sessionId)c.append(el('p','meta','Session: '+(n.session||n.sessionId)));
+    else{const w=el('p','meta');w.append(el('span','chip stale','No session'),' the answer has no owner to wake');c.append(w)}
     if(n.context){const d=el('details','why');d.append(el('summary',null,'Why'),el('p','muted',n.context));c.append(d)}
     const opts=Array.isArray(n.options)?n.options:[];
     const o=el('div','opts');
@@ -291,7 +293,12 @@ details.fold>.list{margin-top:10px}
     c.append(el('p',null,'Your choice: '+(n.answer||'')));
     if(n.note)c.append(el('p','muted','Note: '+n.note));
     const t=when(n.answeredAt);
-    c.append(el('div','meta','answered '+(t?ago(t):'')+' · Claude picks this up at the next check'));
+    const who=n.session||n.sessionId||'';
+    const late=t&&Date.now()-t>30*60e3;
+    const m=el('div','meta');
+    if(late)m.append(el('span','chip stale','Not picked up'),' ');
+    m.append('answered '+(t?ago(t):'')+' · '+(n.claimedBy?'a session is working on it':who?'waits for session '+who:'no session owns this card')+(n.forwardedAt?' · forwarded':''));
+    c.append(m);
     return c;
   }
   function decisionCard(n){
@@ -358,7 +365,8 @@ details.fold>.list{margin-top:10px}
   function renderLists(needs,jobs){
     const openNeeds=needs.filter(n=>n.status!=='answered')
       .sort((a,b)=>(PRI[a.priority]??1)-(PRI[b.priority]??1)||(when(a.askedAt)||0)-(when(b.askedAt)||0));
-    const waiting=needs.filter(n=>n.status==='answered'&&n.answeredVia==='board'&&n.pickedUp!==true);
+    // Chat answers wait here too when another session owns the card (pickedUp is then false, not missing).
+    const waiting=needs.filter(n=>n.status==='answered'&&(n.answeredVia==='board'?n.pickedUp!==true:n.pickedUp===false));
     const decided=needs.filter(n=>n.status==='answered'&&n.pickedUp===true)
       .sort((a,b)=>(when(b.pickedUpAt||b.answeredAt)||0)-(when(a.pickedUpAt||a.answeredAt)||0)).slice(0,10);
     if(pending&&!openNeeds.some(n=>n.id===pending.id))pending=null;

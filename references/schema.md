@@ -16,7 +16,10 @@ Claude (via ArtifactData) write. Every write to an existing document needs
 | priority | `now` \| `today` \| `later` | sort order; missing = `today` |
 | blocks | string | what waits on the answer (optional) |
 | link | string | evidence file or URL (optional) |
-| session | string | the creating session's name; the wake-up message is addressed to it, other sessions ignore the card |
+| sessionId | string | the owner session's id (`local_...`, from `scripts/board_route.py whoami`). Ownership is decided on this field only |
+| session | string | the owner session's title, for the user to read; titles change, so it decides ownership only on old cards with no `sessionId` |
+| claimedBy, claimedAt | string, ISO | written with `if_version` before a session acts; a claim older than 30 min no longer blocks |
+| forwardedBy, forwardedAt | string, ISO | written once when a non-owner sent the answer to the owner |
 | project | string | optional; the page's project filter uses it, else the id prefix before the first dash |
 | status | `open` \| `answered` | |
 | askedAt | ISO string | older cards may have "2 Nov" text |
@@ -26,10 +29,16 @@ Claude (via ArtifactData) write. Every write to an existing document needs
 | answeredAt | ISO string | |
 | pickedUp | bool | false until Claude acts on a board answer |
 | pickedUpAt | ISO string | |
+| pickedUpBy | string | id of the session that acted |
 | outcome | string | one line: what Claude started or did |
 
 The page writes only: `status, answer, note, answeredVia: "board",
 answeredAt, pickedUp: false`. Claude writes everything else.
+
+Owner rule, in order: `sessionId` equal to yours; else, on a card without
+`sessionId`, `session` equal to your title; else, on a card with neither,
+the project prefix. `scripts/board_route.py` applies it; do not apply it by
+reading.
 
 ## `jobs/<id>` — one record per job
 

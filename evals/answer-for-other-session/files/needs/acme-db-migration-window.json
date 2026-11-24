@@ -1,0 +1,18 @@
+{
+ "status": "answered",
+ "question": "When should the orders-table migration run?",
+ "context": "Migration locks orders for ~6 min (measured on a staging copy).",
+ "options": [
+  "Sunday 02:00 UTC with a 10-minute maintenance banner",
+  "Tonight 23:00 UTC, no banner"
+ ],
+ "recommendFirst": true,
+ "priority": "today",
+ "askedAt": "2026-11-02T09:10:00Z",
+ "session": "Acme - migrations",
+ "sessionId": "local_1111aaaa",
+ "answer": "Tonight 23:00 UTC, no banner",
+ "answeredVia": "board",
+ "answeredAt": "2026-11-02T09:31:00Z",
+ "pickedUp": false
+}
