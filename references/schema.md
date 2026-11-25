@@ -75,6 +75,10 @@ open card.
 
 `{checkedAt: ISO, note: string}` — written at the end of every pickup. The
 page shows "Claude checked N min ago" and turns it red after 45 minutes.
+`note` is at most 120 characters: what this pickup did, never a status
+report (that goes in `jobs`). Every session writes this one record, so write
+your own note and do not append to the last one. The page shows it as one
+muted line.
 
 ## `meta/board` — page header
 

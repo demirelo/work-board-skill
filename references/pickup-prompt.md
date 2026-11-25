@@ -23,6 +23,7 @@ something, ask in chat and add a new card. Also check that your own open
 jobs on the board are current and no time is in the future. Any open job
 whose waitingOn starts with "Claude" and that is yours is your own next
 step: start it now or say why it waits. Always write the heartbeat
-meta/claude {checkedAt, note}. If nothing was under "act" or "forward",
+meta/claude {checkedAt, note}: the note is at most 120 characters, says
+only what this pickup did, and replaces the old note (never append). If nothing was under "act" or "forward",
 reply only "board: nothing new".
 ```

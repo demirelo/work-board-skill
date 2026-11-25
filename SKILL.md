@@ -216,9 +216,12 @@ Then handle each card under `forward` as the forward steps say. Never set
 `pickedUp: true` on a card that `route` did not list under `act`.
 
 End every pickup by writing the heartbeat `meta/claude` →
-`{checkedAt: <ISO>, note: "<one line>"}`, even when nothing was waiting; the
-page shows "Claude checked the board N min ago". If nothing was waiting,
-reply only `board: nothing new`.
+`{checkedAt: <ISO>, note: "<what this pickup did>"}`, even when nothing was
+waiting; the page shows "Claude checked the board N min ago". The note is at
+most 120 characters and says only what this pickup did ("nothing new",
+"acted on 2 cards", "forwarded 1 answer"). Replace the note; never append to
+the one you read. The status of your work goes in your `jobs` records, where
+the user reads it. If nothing was waiting, reply only `board: nothing new`.
 
 **Chat answers count too.** If the user answers one of your own cards in
 chat ("1", "go with the second"), map it to that card's option and write `status:

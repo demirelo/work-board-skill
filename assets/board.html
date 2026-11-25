@@ -29,6 +29,9 @@ header{display:grid;gap:6px;padding-top:24px}
 .stamp{font:13px/1.4 var(--mono);color:var(--muted)}
 .beat{font:13px/1.4 var(--mono)}
 .beat.ok{color:var(--accent)} .beat.late{color:var(--block)}
+/* The note is one muted line: sessions used to append full status reports to it. Full text on hover or tap. */
+.beat .bn{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;cursor:pointer}
+.beat .bn.open{white-space:normal}
 nav{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 0;margin:0 -4px}
 nav .links{max-width:860px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 4px}
 nav .links::-webkit-scrollbar{display:none}
@@ -352,7 +355,8 @@ details.fold>.list{margin-top:10px}
     const t=when(meta.checkedAt);if(!t){b.textContent='';return}
     const late=Date.now()-t>BEAT_LATE_MS;
     b.className='beat '+(late?'late':'ok');
-    b.textContent='Claude checked the board '+ago(t)+(late?' (late)':'')+(meta.note?' · '+meta.note:'');
+    b.textContent='Claude checked the board '+ago(t)+(late?' (late)':'');
+    if(meta.note){const n=el('span','bn',String(meta.note));n.title=String(meta.note);n.onclick=()=>n.classList.toggle('open');b.append(n)}
   }
   function render(){
     if(!got.needs||!got.jobs)return;
