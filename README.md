@@ -1,12 +1,32 @@
-# work-board
+# Work Board
 
-A Claude Code skill for a personal **work board**: one live page where you
-answer Claude's decision questions with one click, and see every running
-job and whom it waits for.
+Work Board brings decisions from your apps and agents into one inbox. Open a source message, edit its proposed reply, and approve the next action. Jobs and pickup receipts show what happened after your decision.
 
-The board is a claude.ai artifact with a small database. Claude writes
-decision cards and job records; you click an option (or type your own
-answer); Claude picks the answer up and acts on it.
+![The local decision inbox with a ranked queue and an editable launch note](docs/local-inbox.png)
+
+## Try the local board
+
+Use Python 3.9 or later. The local board uses the Python standard library and SQLite.
+
+```sh
+git clone https://github.com/demirelo/work-board-skill.git
+cd work-board-skill
+python3 -m workboard serve --demo
+```
+
+Open [the local board](http://127.0.0.1:8765). The demo uses sample data in a temporary database. To keep your own decisions, run `python3 -m workboard serve`. Choose **New decision** to add the first card.
+
+- **Review** decisions by priority. Search by sender, source, project, or message text. Use **J** and **K** to move, **1–6** to choose, **S** to snooze, and **Z** to undo.
+- **Connect** a Gmail search, a Slack channel, Google Calendar invitations, or GitHub notifications. A watched folder also accepts email, calendar, Slack event, and JSON files.
+- **Draft** with Claude Code or Codex through your signed-in CLI. The default rules engine sorts events on your machine. Select the model engine when you want model-generated drafts.
+- **Approve** a versioned handoff for its owner. With reply delivery enabled, **Send reply** sends the exact approved text to the original Gmail or Slack thread after a 30-second undo period.
+- **Teach** the board through approvals and dismissals. They adjust the order within a priority. You can also save a draft as a writing example for that project and source. Inspect or forget preferences at any time.
+
+See [source setup, CLI commands, and pickup](references/local-board.md). Agents can install [the Work Board skill](SKILL.md) in their host’s skills directory. Run local commands from this repository or the installed skill directory.
+
+## Claude artifact
+
+The original live artifact works on claude.ai. Use its own database and pickup flow when the project already names an artifact URL.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/board-dark.png">
@@ -15,7 +35,7 @@ answer); Claude picks the answer up and acts on it.
 
 *Sample data. Top of the page: decisions first, then jobs by whom they wait for.*
 
-## What the page shows
+### What the artifact shows
 
 - **Needs you** — only decision cards you can answer, urgent first, recommended
   option marked. A job that waits on you links to its card instead.
@@ -29,7 +49,7 @@ answer); Claude picks the answer up and acts on it.
   into **Stale**; Claude closes them or asks you on one card
   (`scripts/board_jobs.py lint`).
 
-## Install
+### Install the artifact
 
 Copy this folder to `~/.claude/skills/work-board/` (or a project's
 `.claude/skills/`). Then ask Claude: "set up a work board for this project".
@@ -41,7 +61,7 @@ are away (every 10–15 minutes; a scheduled task if you allow one, otherwise
 a session schedule it re-arms each session). The prompt it uses is in
 `references/pickup-prompt.md`.
 
-## FAQ
+### Artifact FAQ
 
 **We already use Jira (or Linear, GitHub Projects, Asana). Is this a second
 tracker?**
@@ -92,6 +112,16 @@ answer on the card so the board stays complete.
 - `assets/board.html` — the page template.
 - `evals/` — test cases (`claude plugin eval .` runs them).
 - `docs/` — README pictures.
+
+## Run the checks
+
+```sh
+python3 -m unittest discover -s tests
+python3 -I scripts/test_board_jobs.py
+python3 -I scripts/test_board_route.py
+```
+
+For the desktop and mobile browser replay, install `playwright-core` in a development environment, set `CHROME_PATH` to a Chromium executable, and run `node tests/browser.cjs`. The replay creates a temporary board.
 
 ## License
 

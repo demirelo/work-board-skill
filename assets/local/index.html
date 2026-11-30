@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Decision inbox · Work Board</title>
+    <link rel="stylesheet" href="/board.css" />
+    <script src="/board.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to workspace</a>
+    <div class="app">
+      <aside class="rail" aria-label="Workspace navigation">
+        <div class="brand">
+          <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Work Board
+        </div>
+        <nav id="nav" aria-label="Views"></nav>
+        <div class="rail-foot"><span class="dot"></span><span id="workspace">Local workspace</span></div>
+      </aside>
+      <main id="main" tabindex="-1">
+        <header class="top">
+          <div class="crumb">
+            <span class="mini-logo" aria-hidden="true">▥</span> Workspace <span aria-hidden="true">/</span>
+            <b id="breadcrumb">Decision inbox</b>
+          </div>
+          <button class="shortcut-help" id="help" aria-label="Keyboard shortcuts">
+            <span aria-hidden="true">⌨</span> Shortcuts
+          </button>
+        </header>
+        <section class="page-head">
+          <div>
+            <h1 id="heading">Decision inbox</h1>
+            <p id="summary">Loading your board…</p>
+          </div>
+          <button class="primary" id="new"><b aria-hidden="true">＋</b> New decision</button>
+        </section>
+        <section id="controls" class="controls" aria-label="Filter decisions">
+          <label class="search"
+            ><span class="magnify" aria-hidden="true"></span
+            ><input
+              type="search"
+              id="search"
+              autocomplete="off"
+              placeholder="Search decisions"
+              aria-label="Search decisions"
+            /><kbd>/</kbd></label
+          >
+          <label
+            ><span class="sr">Project</span
+            ><select id="project" aria-label="Filter by project">
+              <option value="">All projects</option>
+            </select></label
+          >
+        </section>
+        <div id="content" aria-busy="true"></div>
+        <div id="feedback" role="status" aria-live="polite"></div>
+      </main>
+    </div>
+    <dialog id="dialog"><div id="dialog-content"></div></dialog>
+  </body>
+</html>

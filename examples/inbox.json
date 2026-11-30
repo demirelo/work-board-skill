@@ -1,0 +1,78 @@
+[
+  {
+    "source": "Slack",
+    "eventId": "launch-note-v2",
+    "project": "Northstar",
+    "title": "Launch note for Thursday",
+    "question": "Approve the launch note?",
+    "priority": "now",
+    "reason": "The release team is waiting for your copy review.",
+    "sender": "Maya Chen · #launch",
+    "destination": "#launch · Northstar",
+    "thread": "launch-note-v2",
+    "body": "The release is ready for Thursday. Can you confirm the wording for the launch note before I schedule it?",
+    "draft": "We’re ready for Thursday. Please lead with the new review flow and keep the setup steps in the first paragraph.",
+    "options": [
+      "Approve draft"
+    ]
+  },
+  {
+    "source": "GitHub",
+    "eventId": "atlas-184",
+    "project": "Atlas",
+    "title": "Review the checkout fix",
+    "question": "Review the checkout fix?",
+    "priority": "now",
+    "reason": "A failing checkout check blocks the release.",
+    "sender": "Atlas · pull request #184",
+    "destination": "Atlas · PR #184",
+    "body": "The fix for the checkout timeout is ready. CI passed on the last commit. Please choose the next step.",
+    "options": [
+      "Request a final review",
+      "Run another test"
+    ]
+  },
+  {
+    "source": "Email",
+    "eventId": "sam-walkthrough",
+    "project": "Studio",
+    "title": "Partner walkthrough",
+    "question": "Reply to the walkthrough request?",
+    "priority": "today",
+    "sender": "Sam Rivera",
+    "destination": "sam@example.com",
+    "body": "Could you walk us through the proposed timeline before we share it with the rest of the team?",
+    "draft": "Happy to walk through the timeline. Which day works for your team?",
+    "options": [
+      "Approve draft"
+    ],
+    "reason": "Sam asked for a reply before sharing the timeline."
+  },
+  {
+    "source": "Calendar",
+    "eventId": "design-review",
+    "project": "Northstar",
+    "title": "Design review invitation",
+    "question": "Join the design review?",
+    "priority": "today",
+    "sender": "Design team",
+    "destination": "Design review · invitation",
+    "body": "The team invited you to the next review of the navigation update.",
+    "options": [
+      "Accept invitation",
+      "Decline invitation"
+    ],
+    "reason": "The organizer needs your RSVP."
+  },
+  {
+    "source": "GitHub",
+    "eventId": "build-summary",
+    "project": "Atlas",
+    "title": "Nightly checks passed",
+    "kind": "fyi",
+    "priority": "later",
+    "sender": "Atlas CI",
+    "body": "All 38 checks passed. The preview build is available.",
+    "reason": "The checks passed. No action requested."
+  }
+]

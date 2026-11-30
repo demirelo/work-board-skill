@@ -1,7 +1,7 @@
 ---
 name: work-board
 description: |
-  Personal work board: the user's live claude.ai page that holds open decision cards and every running job. Use this skill even when the user never says "board". It covers three intents:
+  Personal work board: the user's local or claude.ai board that holds open decision cards and every running job. Use this skill even when the user never says "board". It covers three intents:
   - The user owes a decision. You need their call on a choice (drop a version, pick a time, approve a plan), or they say "ask async", "don't block on me", "keep going" or "park it". Post a decision card first, then continue other work.
   - The user asks about their own queue: what waits on them, what is blocked on their answer, what needs them, what is in flight. This also covers a reply that is only an option number, such as "2".
   - A job changes state. A PR opens, merges or fails. CI, a review or a deploy starts or ends. A long task stalls. This also covers the user reporting such news, saying the board is stale, or a "board pickup" run.
@@ -16,6 +16,17 @@ cards there with one click and an optional note, so they do not have to type
 in chat, and they can see what you are doing without asking. A board only
 helps if it is current: a question asked only in chat, or a job left at
 "working" after it finished, breaks that trust.
+
+Find the configured board first. For a local database or a loopback board URL,
+follow the CLI workflow in `references/local-board.md`. For a new board, offer
+the local workspace. For an existing claude.ai URL, use the artifact workflow below.
+
+## Artifact board
+
+On a new artifact document, omit the `if_version` key entirely. On an existing document,
+use its exact document ID and last-read version. Write clock timestamps as
+resolved ISO-8601 strings in every record. Check the serialized data before
+writing it, especially when a shell variable supplied the time or session ID.
 
 The page template is `assets/board.html`. It keeps itself current: live
 subscriptions, re-subscribed on focus, visibility and network changes, plus a
@@ -32,7 +43,7 @@ ToolSearch `select:ArtifactData` if it is deferred). Field shapes are in
 Look for the user's board URL in project instructions (CLAUDE.md, AGENTS.md)
 or memory. Use that board; do not make a second one.
 
-If there is none and the user wants one:
+If the user chooses a new artifact board:
 
 1. Copy `assets/board.html` into the project (for example
    `docs/work-board.html` or a private notes folder) so later edits have a
@@ -264,7 +275,7 @@ blocked, done.
   page marks it "Claude has not acted" after 60 minutes without a change.
 - `link`, `machine`: optional.
 
-Use one `batch` write when you touch more than two records. In chat, say
+Write one or two records individually. Use one `batch` write for three or more records. In chat, say
 what changed on which job ("#286: Sol started"), never only "updated the
 board".
 
