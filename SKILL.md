@@ -186,6 +186,8 @@ way the "Needs you" list goes empty while the user still owes answers.
 - `priority`: `now` (blocks running work), `today`, or `later`.
 - `blocks`: what waits on the answer, if anything.
 - `status: "open"`, `askedAt` (ISO time).
+- `project`: the project prefix (`house`, `acme`). The page filters by it, and
+  a card or job without it can be refused by a project hook.
 - `sessionId` and `session`: you, the owner (see "Sessions: who owns a
   card"). Never leave them out, and never copy them from another card.
 - A card has only two statuses: `open` and `answered`. Close a card with `status: "answered"` plus `pickedUp: true`; never write `done`, `closed` or any other value, because the page shows every status except `answered` as an open question.
