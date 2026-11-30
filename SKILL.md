@@ -249,13 +249,48 @@ blocked, done.
   else must act (a reviewer, CI), use `waiting-others` and name them.
 - `nextAction`: the next concrete step, one line. When done, the result
   ("Merged as 05f2a62f").
+- `lastChange`: what this write changed, one line in the past tense ("Sol
+  round 1 started on the fast tier", "CI went red on test-unit"). Write it
+  on **every** job write. The page shows it as "Changed: ..." and lists the
+  job under "Changed since you looked", so the user sees the update without
+  comparing old and new text. `nextAction` is the next step, not the change.
+- `sessionId` and `session`: the owner, as for cards. A job with no owner
+  is never closed, because no session thinks it is theirs.
 - `updatedAt`: ISO time. Open jobs older than 12 hours show as stale.
 - A job that waits on you (`waitingOn: "Claude: ..."`) is your own next
   step. Start it in the same turn, or name what it waits for instead. The
   page marks it "Claude has not acted" after 60 minutes without a change.
 - `link`, `machine`: optional.
 
-Use one `batch` write when you touch more than two records.
+Use one `batch` write when you touch more than two records. In chat, say
+what changed on which job ("#286: Sol started"), never only "updated the
+board".
+
+### 3b. Sweep stale jobs
+
+Jobs go stale when a session ends without closing them. A board where most
+open jobs are weeks old hides the few that matter, so sweep it:
+
+1. At the start of every session that uses the board, and in every pickup,
+   list `jobs` into a new empty `out_dir` and run
+   `python3 -I scripts/board_jobs.py lint --dir <out_dir>/jobs --me <your id>
+   --prefix <project>`.
+2. Fix every job under `mine` in that turn: write its true state with a
+   `lastChange`, set it `done` with the result, or move it to `backlog`.
+   Fix any `unknown_stage` to a stage from the schema.
+3. Put the jobs under `sweep_card` (other sessions' jobs with no update for
+   7 days, and stale jobs with no owner) on **one** `needs` card per
+   project: "Close N stale <project> jobs?", options "Close all as stale"
+   (recommended), "Show me the list first", "Keep them". List the ids in
+   `context`. On "Close all", set each one `done` with `nextAction: "Closed
+   as stale: no update since <date>"` and `lastChange: "Closed as stale"`.
+   Never close another session's job without that answer. Skip the card if
+   an open sweep card for that project already exists.
+4. Before a session ends or hands its work over, set its open jobs `done`
+   or `backlog`, or pass them on (`sessionId`, `session`).
+
+The page moves open jobs with no update for 7 days into a folded "Stale"
+group, so "Working" and "Waiting" stay true even before the sweep.
 
 ### 4. Change the page
 

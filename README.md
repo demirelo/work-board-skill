@@ -22,8 +22,12 @@ answer); Claude picks the answer up and acts on it.
 - **Answered, waiting for Claude** — your clicks Claude has not acted on yet.
 - **Blocked / Working / Waiting for others** — every job and who it waits for.
 - **Recent decisions, Recently done, Backlog** — collapsed by default.
+- **Changed since you looked** — every job updated since you last left the
+  page, each with a one-line "Changed: ...".
 - A heartbeat line ("Claude checked the board 5 min ago") and a stale mark on
-  jobs not updated for 12 hours.
+  jobs not updated for 12 hours. Open jobs with no update for 7 days fold
+  into **Stale**; Claude closes them or asks you on one card
+  (`scripts/board_jobs.py lint`).
 
 ## Install
 
@@ -61,6 +65,13 @@ change). Another session that sees the answer leaves it alone; if the owner
 stays silent for 15 minutes, it sends the answer to the owner once. A card
 with no session shows a "No session" mark. Tests:
 `python3 -I scripts/test_board_route.py`.
+
+**Why do old jobs pile up, and what clears them?**
+A job stays open when its session ends without closing it. Every job now
+carries its owner (`sessionId`) and a one-line `lastChange`. Each pickup runs
+`scripts/board_jobs.py lint`: Claude fixes its own stale jobs at once and
+puts other sessions' week-old jobs on one "Close N stale jobs?" card. Tests:
+`python3 -I scripts/test_board_jobs.py`.
 
 **How does Claude see my answers?**
 At once, when a Claude session watches the board: confirming an answer also

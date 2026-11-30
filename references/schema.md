@@ -48,8 +48,11 @@ reading.
 | stage | see below | |
 | waitingOn | string | who or what, by name |
 | nextAction | string | next concrete step, or the result when done |
+| lastChange | string | what this write changed, past tense, one line; required on every write; the page shows it as "Changed:" and in "Changed since you looked" |
+| sessionId | string | owner session id (`local_...`); required on open jobs |
+| session | string | owner session title, for the user to read |
 | machine | string | where it runs, e.g. laptop, build server, CI (optional) |
-| updatedAt | ISO string | older than 12 h shows as stale |
+| updatedAt | ISO string | older than 12 h shows as stale; an open job older than 7 days moves to the folded Stale group |
 | link | string | PR, run or evidence (optional) |
 | order | number | lower first within a group (optional) |
 | project | string | optional; the page's project filter uses it, else the id prefix before the first dash |
@@ -66,6 +69,9 @@ Stages and the group the page shows them in:
 | queued, waiting-others | Waiting for others |
 | backlog | Backlog (collapsed) |
 | done | Recently done (collapsed) |
+| any open stage, no update for 7 days | Stale (collapsed) |
+
+Any other stage value shows an "Unknown stage" chip; `scripts/board_jobs.py lint` reports it.
 
 "Needs you" lists only open `needs` cards, because only a card can take an
 answer. A job never appears there; use a `needs-*` stage only together with an

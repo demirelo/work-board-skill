@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Work Board</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -40,11 +41,14 @@ nav a .n{color:var(--muted);margin-left:4px}
 nav a.hot{border-color:var(--you);color:var(--you)} nav a.hot .n{color:var(--you)}
 nav a.bad{border-color:var(--block);color:var(--block)} nav a.bad .n{color:var(--block)}
 section{display:grid;gap:10px;scroll-margin-top:56px}
+section[hidden]{display:none}
 .list{display:grid;gap:8px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:grid;gap:6px;min-width:0}
 .card.you{border-left:4px solid var(--you)}
 .card.block{border-left:4px solid var(--block)}
 .card.waiting{border-left:4px solid var(--accent)}
+.card .chg{font-weight:600}
+.chip.new{color:var(--accent);border-color:var(--accent)}
 .row{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px}
 .title{font-weight:600;overflow-wrap:anywhere}
 .chip{font:500 11px/1 var(--mono);text-transform:uppercase;letter-spacing:.05em;padding:4px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
@@ -114,6 +118,11 @@ details.fold>.list{margin-top:10px}
     <div class="list" id="answered"></div>
   </section>
 
+  <section hidden id="s-new" aria-labelledby="h-new">
+    <h2 id="h-new">Changed since you looked</h2>
+    <div class="list" id="changed"></div>
+  </section>
+
   <section hidden id="s-block" aria-labelledby="h-block">
     <h2 id="h-block">Blocked</h2>
     <div class="list" id="blocked"></div>
@@ -139,12 +148,18 @@ details.fold>.list{margin-top:10px}
       <div class="list" id="done"></div></details>
   </section>
 
+  <section hidden id="s-stale">
+    <details class="fold" id="f-stale"><summary><h2>Stale: no update for 7+ days</h2><span class="stamp" id="c-stale"></span></summary>
+      <p class="muted">Claude closes these or asks you on one card. They are kept out of Working and Waiting so those stay true.</p>
+      <div class="list" id="stalelist"></div></details>
+  </section>
+
   <section hidden id="s-back">
     <details class="fold" id="f-back"><summary><h2>Backlog</h2><span class="stamp" id="c-back"></span></summary>
       <div class="list" id="backlog"></div></details>
   </section>
 
-  <p class="note">Each job shows whom it waits for. A job not updated for 12 hours is marked stale. Counts always equal the rows listed.</p>
+  <p class="note">Each job shows whom it waits for. A job not updated for 12 hours is marked stale; after 7 days it moves to Stale. Counts always equal the rows listed.</p>
 </div>
 
 <script>
@@ -167,7 +182,7 @@ details.fold>.list{margin-top:10px}
     'done':{group:'done',label:'Done',cls:''}
   };
   const PRI={now:0,today:1,later:2};
-  const STALE_MS=12*3600e3, BEAT_LATE_MS=45*60e3, CLAUDE_IDLE_MS=60*60e3;
+  const STALE_MS=12*3600e3, GONE_MS=7*24*3600e3, BEAT_LATE_MS=45*60e3, CLAUDE_IDLE_MS=60*60e3;
   // Older records carry text dates such as "1 Nov 22:10"; read them as this year.
   function when(v){
     if(!v)return null;
@@ -186,16 +201,19 @@ details.fold>.list{margin-top:10px}
   function optDetail(o){return o&&typeof o==='object'?o.detail||'':''}
 
   function jobCard(j){
-    const s=STAGE[j.stage]||{group:'waiting',label:j.stage||'Unknown',cls:''};
+    const s=STAGE[j.stage]||{group:'waiting',label:'Unknown stage: '+(j.stage||'none'),cls:'stale'};
     const c=el('div','card'+(s.cls==='you'?' you':s.cls==='block'?' block':''));
     const r=el('div','row');r.append(el('span','chip '+s.cls,s.label));
     const t=when(j.updatedAt);
+    if(t&&seenAt&&t>seenAt)r.append(el('span','chip new','New'));
     if(s.group!=='done'&&s.group!=='backlog'&&t&&Date.now()-t>STALE_MS)r.append(el('span','chip stale','Stale'));
     // A time ahead of the clock was guessed, not read; flag it so it cannot hide a stale job.
     if(t&&t-Date.now()>5*60e3)r.append(el('span','chip stale','Time in future'));
     // A job that waits on Claude must move within the hour; otherwise Claude dropped it.
     if(s.group!=='done'&&s.group!=='backlog'&&/^\s*claude\b/i.test(j.waitingOn||'')&&t&&Date.now()-t>CLAUDE_IDLE_MS)r.append(el('span','chip stale','Claude has not acted'));
     r.append(el('span','title',j.title||j.id));c.append(r);
+    // Old records have no lastChange; the card then reads as before.
+    if(j.lastChange)c.append(el('p','chg','Changed: '+j.lastChange));
     if(j.waitingOn)c.append(el('p','muted','Waits for: '+j.waitingOn));
     if(s.group==='you'){
       const m=/card ([A-Za-z0-9_.~-]+)/.exec(j.waitingOn||''), id=m&&m[1];
@@ -205,6 +223,7 @@ details.fold>.list{margin-top:10px}
     if(j.nextAction)c.append(el('p',null,j.nextAction));
     const m=el('div','meta');const parts=[];
     if(j.machine)parts.push(j.machine);
+    if(j.session)parts.push(j.session);
     if(j.updatedAt)parts.push('updated '+(t?ago(t):j.updatedAt));
     m.textContent=parts.join(' · ');
     if(j.link){if(parts.length)m.append(' · ');m.append(link(j.link,'open'))}
@@ -315,7 +334,7 @@ details.fold>.list{margin-top:10px}
   }
   function fill(id,items,empty){const box=$(id);box.replaceChildren();if(!items.length){if(empty)box.append(el('p','empty',empty));return}items.forEach(x=>box.append(x))}
 
-  const NAV=[['s-you','Needs you'],['s-ans','Answered'],['s-block','Blocked'],['s-run','Working'],['s-wait','Waiting'],['s-dec','Decisions'],['s-done','Done'],['s-back','Backlog']];
+  const NAV=[['s-you','Needs you'],['s-ans','Answered'],['s-new','Changed'],['s-block','Blocked'],['s-run','Working'],['s-wait','Waiting'],['s-dec','Decisions'],['s-done','Done'],['s-stale','Stale'],['s-back','Backlog']];
   function nav(counts){
     const box=$('nav');box.replaceChildren();
     NAV.forEach(([id,label])=>{
@@ -331,6 +350,13 @@ details.fold>.list{margin-top:10px}
   }
 
   let needs=[],jobs=[],meta=null,got={needs:false,jobs:false};
+  // "Changed since you looked": the time this browser last left the page. A first visit shows the last 24 hours.
+  let seenAt=null;
+  try{seenAt=Number(localStorage.getItem('wb-seen'))||null}catch(e){seenAt=null}
+  if(!seenAt)seenAt=Date.now()-24*3600e3;
+  const markSeen=()=>{try{localStorage.setItem('wb-seen',String(Date.now()))}catch(e){}};
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')markSeen()});
+  window.addEventListener('pagehide',markSeen);
   // A record's project: its own 'project' field, else the id prefix before the first dash ("acme-..." -> acme).
   const projOf=x=>String(x.project||(String(x.id).includes('-')?String(x.id).split('-')[0]:'other')).toLowerCase();
   const fromHash=()=>{const m=/(?:^#|&)project=([A-Za-z0-9_.~-]+)/.exec(location.hash);return m?m[1].toLowerCase():null};
@@ -376,9 +402,14 @@ details.fold>.list{margin-top:10px}
     if(pending&&!openNeeds.some(n=>n.id===pending.id))pending=null;
     openIds=new Set(openNeeds.map(n=>n.id));
     fill('answered',waiting.map(answeredCard),'Nothing waiting.');
-    const g={you:[],blocked:[],working:[],waiting:[],done:[],backlog:[]};
+    const g={you:[],blocked:[],working:[],waiting:[],done:[],backlog:[],stale:[]};
+    const now=Date.now();
     jobs.slice().sort((a,b)=>(a.order||99)-(b.order||99)||(when(b.updatedAt)||0)-(when(a.updatedAt)||0))
-      .forEach(j=>{const s=STAGE[j.stage]||{group:'waiting'};g[s.group].push(j)});
+      .forEach(j=>{const s=STAGE[j.stage]||{group:'waiting'};const t=when(j.updatedAt);
+        const open=s.group!=='done'&&s.group!=='backlog';
+        g[open&&(!t||now-t>=GONE_MS)?'stale':s.group].push(j)});
+    const changed=jobs.filter(j=>{const t=when(j.updatedAt);return t&&t>seenAt&&t-now<5*60e3})
+      .sort((a,b)=>(when(b.updatedAt)||0)-(when(a.updatedAt)||0));
     g.done=g.done.slice(0,10);
     fill('you',openNeeds.map(needCard),'Nothing needs you right now.');
     fill('blocked',g.blocked.map(jobCard),'Nothing is blocked.');
@@ -387,10 +418,13 @@ details.fold>.list{margin-top:10px}
     fill('decisions',decided.map(decisionCard),'No decisions yet.');
     fill('done',g.done.map(jobCard),'Nothing done yet.');
     fill('backlog',g.backlog.map(jobCard),'Backlog is empty.');
+    fill('changed',changed.map(jobCard),'');
+    fill('stalelist',g.stale.map(jobCard),'');
+    $('c-stale').textContent=g.stale.length;
     $('c-dec').textContent=decided.length;$('c-done').textContent=g.done.length;$('c-back').textContent=g.backlog.length;
     const n=openNeeds.length;
-    nav({'s-you':n,'s-ans':waiting.length,'s-block':g.blocked.length,'s-run':g.working.length,'s-wait':g.you.length+g.waiting.length,'s-dec':decided.length,'s-done':g.done.length,'s-back':g.backlog.length});
-    $('stamp').textContent=(proj!=='all'?proj+': ':'')+(n?n+(n===1?' item needs you':' items need you'):'Nothing needs you')+' · '+g.working.length+' working · '+g.blocked.length+' blocked';
+    nav({'s-you':n,'s-ans':waiting.length,'s-block':g.blocked.length,'s-run':g.working.length,'s-wait':g.you.length+g.waiting.length,'s-dec':decided.length,'s-done':g.done.length,'s-new':changed.length,'s-stale':g.stale.length,'s-back':g.backlog.length});
+    $('stamp').textContent=(proj!=='all'?proj+': ':'')+(n?n+(n===1?' item needs you':' items need you'):'Nothing needs you')+' · '+g.working.length+' working · '+g.blocked.length+' blocked'+(changed.length?' · '+changed.length+' changed':'');
     beat();
   }
   async function start(){

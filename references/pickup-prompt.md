@@ -19,8 +19,11 @@ per card. For each card under "forward": write forwardedBy and forwardedAt
 with if_version, then send the answer to the session in the card's
 sessionId; do not act on it and do not mark it picked up. Leave "claimed",
 "wait" and "unowned" alone. If an answer is unclear or the note asks
-something, ask in chat and add a new card. Also check that your own open
-jobs on the board are current and no time is in the future. Any open job
+something, ask in chat and add a new card. Also list "jobs" into a new empty out_dir and run
+python3 -I <SKILL_DIR>/scripts/board_jobs.py lint --dir <out_dir>/jobs
+--me <your session id> --prefix <PROJECT>: fix every job under "mine" now
+(true state with a lastChange, done, or backlog), and put the jobs under
+"sweep_card" on one "Close N stale jobs?" card unless one is open. Any open job
 whose waitingOn starts with "Claude" and that is yours is your own next
 step: start it now or say why it waits. Always write the heartbeat
 meta/claude {checkedAt, note}: the note is at most 120 characters, says
