@@ -329,7 +329,14 @@ class SessionImportTest(unittest.TestCase):
                 )
                 self.assertIn(owner, message)
                 self.assertIn(steering.posting_instructions(self.db, self.path, owner), message)
-                self.assertEqual(self.fire(h, owner, folder), {})
+                quiet = self.fire(h, owner, folder)
+                if h == "claude":
+                    reminder = quiet["hookSpecificOutput"]["additionalContext"]
+                    self.assertIn(steering.posting_command(self.db, self.path, owner), reminder)
+                    self.assertIn("Verify the returned card ID", reminder)
+                    self.assertNotIn("Pending for", reminder)
+                else:
+                    self.assertEqual(quiet, {})
                 sent = steering.send(
                     self.db, {"owner": owner, "requestId": new_id(), "text": "PRIVATE DIRECTION"}
                 )
@@ -346,7 +353,7 @@ class SessionImportTest(unittest.TestCase):
                 self.assertIsNone(steering.pending(self.db, owner)[0]["receivedAt"])
                 self.assertEqual(steering.pending(self.db, owner)[0]["id"], sent["id"])
                 self.assertEqual(store.read(self.db, "cards", card)["status"], "open")
-                self.assertEqual(self.fire(h, owner, folder), {})
+                self.assertEqual(self.fire(h, owner, folder), quiet)
 
     def test_existing_link_gets_local_posting_command_once_and_posts_owned_card(self):
         owner = new_id()

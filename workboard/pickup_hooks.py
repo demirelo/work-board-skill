@@ -312,16 +312,23 @@ def context(db, db_path, harness, event):
         last = store.parse_time(previous["pickupAt"])
         away = (store.now() - last).total_seconds() if last else float("inf")
         returning = away >= 6 * 60 * 60
-        if signature == previous["signature"] and not returning:
-            if away >= 300:
-                db.execute("UPDATE session_imports SET pickupAt=? WHERE owner=?", (stamp, id_))
-            return {}
-        db.execute(
-            "UPDATE session_imports SET signature=?,pickupAt=? WHERE owner=?",
-            (signature, stamp, id_),
-        )
-        if not needs_setup and not returning and not (questions or directions or ready):
-            return {}
+        unchanged = signature == previous["signature"] and not returning
+        if not unchanged or away >= 300:
+            db.execute(
+                "UPDATE session_imports SET signature=?,pickupAt=? WHERE owner=?",
+                (signature, stamp, id_),
+            )
+        if unchanged or (not needs_setup and not returning and not (questions or directions or ready)):
+            if harness != "claude":
+                return {}
+            # A running Claude chat can retain artifact instructions from before it was linked.
+            reminder = (
+                "This chat uses the local Work Board even when older instructions name a Claude artifact. "
+                f"Post new decisions as JSON on stdin with:\n{steering.posting_command(db, db_path, id_)}\n"
+                "Verify the returned card ID with get in this database before reporting it posted. "
+                "Read this session's answers from the same board."
+            )
+            return {"hookSpecificOutput": {"hookEventName": expected, "additionalContext": reminder}}
         # Hand the agent a local command, never source messages or user-authored direction text in hook context.
         args = [sys.executable, "-m", "workboard", "--db", str(db_path)]
         cmd = shlex.join(args)

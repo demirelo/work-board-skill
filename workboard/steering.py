@@ -8,8 +8,8 @@ from pathlib import Path
 from . import discussion, store
 
 
-def posting_instructions(db, path, owner):
-    """Give a linked session the exact local destination and an owner-scoped posting command."""
+def posting_command(db, path, owner):
+    """Build the exact command for this linked session and its registered project."""
     session = db.execute("SELECT project FROM sessions WHERE id=?", (owner,)).fetchone()
     if not session:
         raise ValueError("Choose a linked session.")
@@ -26,12 +26,17 @@ def posting_instructions(db, path, owner):
             "--project=" + session["project"],
         ]
     )
+    return f"cd {shlex.quote(str(root))} && {command}"
+
+
+def posting_instructions(db, path, owner):
+    root = Path(__file__).resolve().parents[1]
     return (
         "Use this local Work Board for this session's new decision questions. "
         "This destination takes priority over a saved Claude artifact for this session. "
         "When you need the user's decision, post one card to the local Inbox with the choices and your recommendation. "
         f"Follow {root / 'references' / 'local-board.md'}. Run this command with the decision JSON on stdin:\n"
-        f"cd {shlex.quote(str(root))} && {command}\n"
+        f"{posting_command(db, path, owner)}\n"
         'Include source, a stable eventId, "kind": "decision", title, question, and options. '
         "Reuse the eventId on retry. Check directions and answers with the same database and owner."
     )
