@@ -86,9 +86,40 @@ module.exports = async function workspaceBrowser(browser, url, cli) {
     await frame.getByText("Only the mobile checkout changes.", { exact: true }).waitFor();
     assert.equal((await state()).cards.find((c) => c.id === linked).status, "open");
     await launch("Close details").press("2");
-    await frame.getByRole("button", { name: "Undo decision", exact: true }).waitFor();
-    assert.equal((await state()).cards.find((c) => c.id === linked).answer, "Revise");
-    await frame.getByRole("button", { name: "Undo decision", exact: true }).click();
+    const comment = "Keep the current checkout open until the mobile build passes.";
+    const commentBox = frame.getByLabel("Comment (optional)");
+    await commentBox.fill(comment);
+    assert.equal((await state()).cards.find((c) => c.id === linked).status, "open");
+    await page.reload();
+    await frame.getByRole("button", { name: "Change choice" }).click();
+    await frame.getByRole("button", { name: "Approve", exact: true }).click();
+    assert.equal(await commentBox.inputValue(), comment);
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await frame.getByRole("button", { name: "Confirm choice" }).click();
+    const undo = frame.getByRole("button", { name: "Undo decision", exact: true });
+    await undo.waitFor();
+    await frame.getByText(comment, { exact: true }).waitFor();
+    await frame.getByText(/after the 30-second Undo window/).waitFor();
+    assert.equal(await frame.getByRole("button", { name: "Undo", exact: true }).count(), 0);
+    await undo.scrollIntoViewIfNeeded();
+    assert.ok(
+      await undo.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          document.documentElement.scrollWidth <= innerWidth &&
+          el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        );
+      }),
+    );
+    const answered = (await state()).cards.find((c) => c.id === linked);
+    assert.equal(answered.answer, "Approve");
+    assert.equal(answered.note, comment);
+    assert.equal(answered.handoff.answer, "Approve");
+    assert.equal(answered.handoff.note, comment);
+    await undo.click();
+    await page.setViewportSize({ width: 1260, height: 850 });
+    await page.emulateMedia({ colorScheme: "light" });
     await frame.getByRole("button", { name: "Revise", exact: true }).waitFor();
     await closeDrawer();
     await launch("All work").click();

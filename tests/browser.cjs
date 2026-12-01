@@ -50,6 +50,7 @@ async function main() {
     await page.locator("#draft").fill("Please publish the revised release note.");
     await page.getByLabel("Use this draft as a writing example", { exact: false }).check();
     await page.getByRole("button", { name: "Approve draft", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm choice" }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).waitFor();
     const approved = (await state()).cards.find((c) => c.decision === "approve");
     assert.equal(approved.handoff.draft, "Please publish the revised release note.");
@@ -154,6 +155,7 @@ async function main() {
     for (let i = 0; i < 20; i++) {
       const response = page.waitForResponse((r) => r.url().endsWith("/api/review") && r.ok());
       await page.keyboard.press("1");
+      await page.keyboard.press("Enter");
       await response;
       await page.waitForFunction((n) => document.querySelectorAll(".queue-item").length !== n, 20 - i);
     }

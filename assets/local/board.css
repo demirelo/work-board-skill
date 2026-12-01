@@ -870,6 +870,33 @@ textarea {
   min-height: 85px;
   line-height: 1.55;
 }
+.choice-confirm {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.choice-confirm p,
+.choice-confirm .card-actions {
+  margin: 0;
+}
+.choice-confirm label {
+  display: grid;
+  margin: 4px 0;
+}
+.choice-confirm textarea {
+  min-height: 60px;
+  border-color: var(--control);
+}
+.receipt-note {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
 .draft-box textarea {
   border-color: var(--control);
   background: var(--surface);
@@ -1625,6 +1652,16 @@ body[data-embed="panel"] .page-tools {
 body[data-embed] #feedback:not(:empty) {
   left: 50%;
   bottom: 8px;
+}
+body[data-embed="card"] #feedback:not(:empty) {
+  position: static;
+  transform: none;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 8px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  box-shadow: none;
 }
 #ask-form textarea {
   resize: none;

@@ -88,6 +88,7 @@ module.exports = async function checkThreadReview(browser, url, cli) {
     await page.locator("#note").fill("Check the room first.");
     await page.getByLabel("Open request").selectOption(a);
     await page.getByRole("button", { name: "Book the room", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm choice" }).click();
     await page.getByRole("heading", { name: "Reply to the organizer?" }).waitFor();
     assert.equal(read(b).status, "open");
     await page.getByRole("button", { name: "Undo", exact: true }).click();
@@ -128,6 +129,7 @@ module.exports = async function checkThreadReview(browser, url, cli) {
     assert.equal(read(b).status, "open");
     await page.getByRole("button", { name: "Mark read and continue" }).click();
     await page.getByRole("button", { name: "Approve reply", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm choice" }).click();
     await page.getByRole("heading", { name: "Book the room?" }).waitFor();
     const handoff = read(b).handoff;
     assert.equal(handoff.draft, "Thursday at 10 works for me.");
@@ -167,6 +169,7 @@ module.exports = async function checkThreadReview(browser, url, cli) {
     await page.getByText("Recommended", { exact: true }).waitFor();
     await page.getByText("The release schedule", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Monday", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm choice" }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).waitFor();
     assert.equal(cli(["list"]).cards.find((c) => c.question === "Which release window?").answer, "Monday");
     await page.goto(url + "/?project=Project+01#inbox/" + a);

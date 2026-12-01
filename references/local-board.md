@@ -78,6 +78,8 @@ Pick a project at the top. The board remembers your choice across views and relo
 
 Read the source under the question. A producer can set `blocks`, include an exact `evidenceQuote` from `body`, and supply choices as `{label, detail}`. Set `recommendFirst: true` to recommend the first choice. An empty options array lets the user write an answer. **New decision → Add choices** provides the same controls in the browser.
 
+Select an answer, add a comment if you want, then select **Confirm choice**. With a keyboard, press the number for the answer and press Enter to confirm. The board saves the answer and comment together. You have 30 seconds to undo. After that, History shows whether the owner has picked up your answer. A linked Claude Code or Codex chat with pickup enabled checks on the next user message.
+
 The dedicated reviewer in **Board tools → Decision inbox** groups requests with the same explicit thread, project, source, and owner. Slack and GitHub also use the channel or repository. Each request keeps its own draft, decision, and receipt. Use the request selector to switch between them. **Thread activity** shows events in the order the board received them. The browser restores unfinished edits for this board on the same browser profile. **Save draft** writes the draft to SQLite.
 
 When a message arrives during review, read it and select **Mark read and continue**. The CLI command `python3 -m workboard thread CARD_ID` returns the same events, the current version, and the latest event ID. Pass both values to `review CARD_ID approve --version N --seen EVENT_ID --answer LABEL`. A stale review fails. The handoff records the version and the event ID that the user reviewed.

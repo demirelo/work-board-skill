@@ -7,9 +7,10 @@
   const embeddedCard = embedded === "card" ? decodeURIComponent(location.hash.split("/")[1] || "") : "";
   if (embedded) {
     document.body.dataset.embed = embedded;
+    const measured = embeddedCard ? $("main") : $("content");
     const reportSize = () =>
-      parent.postMessage({ workboard: "height", height: $("content").offsetHeight + 12 }, location.origin);
-    new ResizeObserver(reportSize).observe($("content"));
+      parent.postMessage({ workboard: "height", height: measured.offsetHeight + 12 }, location.origin);
+    new ResizeObserver(reportSize).observe(measured);
   }
   const esc = (value) =>
     String(value ?? "").replace(
@@ -27,8 +28,9 @@
   };
   const shortcuts = [
     ["J / K", "Next / previous decision"],
-    ["1–6", "Choose an option"],
-    ["A", "Approve the only option"],
+    ["1–6", "Select an option"],
+    ["Enter", "Confirm the selected option when Confirm choice has focus"],
+    ["A", "Select the only option"],
     ["O", "Open the card conversation"],
     ["E", "Edit the draft"],
     ["S", "Snooze for one hour"],
@@ -207,6 +209,10 @@
   }
   function toast(message, canUndo = false) {
     clearTimeout(toastTimeout);
+    if (embeddedCard && canUndo) {
+      $("feedback").replaceChildren();
+      return; // The decision receipt already has the status and its Undo button.
+    }
     $("feedback").innerHTML = `<span>${esc(message)}</span>${canUndo ? button("undo-last", "Undo") : ""}`;
     toastTimeout = setTimeout(
       () => {
@@ -260,6 +266,7 @@
         next.cards,
         next.jobs,
         next.rules,
+        next.sessions,
         view === "sources" ? next.settings : next.settings.heartbeat,
         next.sources,
         next.mode,
@@ -449,10 +456,11 @@
     if (c.pickedUp) return "Completed";
     if (c.canReconcile) return "Delivery unknown";
     if (c.deliveryError) return "Check delivery";
-    if (c.claimedBy) return "Claimed by " + c.claimedBy;
+    const owner = data.sessions?.find((s) => s.id === c.sessionId)?.label || c.session || c.sessionId;
+    if (c.claimedBy) return "Picked up by " + owner;
     if (c.decision === "send") return "Queued for delivery";
     if (Date.now() < Date.parse(c.undoUntil)) return "Approved · undo available";
-    return "Waiting for " + c.sessionId;
+    return "Waiting for " + owner + " to pick up";
   }
 
   function contextSeen(c) {
@@ -510,13 +518,48 @@
         const hint = [recommended ? "Recommended" : "", detail].filter(Boolean).join(". ");
         const body = `<kbd aria-hidden="true">${i + 1}</kbd><span class="choice-copy"><strong>${esc(label)}</strong>${detail ? `<small>${esc(detail)}</small>` : ""}</span>${recommended ? '<span class="recommended">Recommended</span>' : ""}`;
         return button(
-          "approve",
+          "select-choice",
           body,
           "choice" + (recommended ? " preferred" : ""),
           `data-index="${i}" aria-label="${esc(label)}" aria-description="${esc(hint)}" ${stale ? "disabled" : ""}`,
         );
       })
       .join("");
+  }
+
+  function selectedChoice(c, edit) {
+    const option = c.options[edit?.choiceIndex];
+    const label = typeof option === "string" ? option : option?.label;
+    return label && label === edit?.choiceLabel ? { label, detail: option.detail || "" } : null;
+  }
+  function chooseAnswer(index) {
+    const c = current();
+    const option = c?.options[index];
+    if (!option || view !== "inbox" || busy) return;
+    const edit = activeDrafts.get(c.id) || newEdit(c);
+    const label = typeof option === "string" ? option : option.label;
+    activeDrafts.set(c.id, { ...edit, choiceIndex: index, choiceLabel: label });
+    render();
+    $("confirm-choice")?.focus();
+  }
+  function changeChoice() {
+    const c = current(),
+      edit = c && activeDrafts.get(c.id);
+    if (!edit || edit.choiceIndex === undefined) return;
+    const index = edit.choiceIndex;
+    delete edit.choiceIndex;
+    delete edit.choiceLabel;
+    if (edit.note || edit.draft !== undefined || edit.remember) activeDrafts.set(c.id, edit);
+    else activeDrafts.delete(c.id);
+    render();
+    document.querySelector('[data-action="select-choice"][data-index="' + index + '"]')?.focus();
+  }
+  function choiceConfirmation(choice, edit, stale) {
+    return `<section class="choice-confirm" aria-labelledby="selected-answer"><span class="eyebrow">Selected answer</span><strong id="selected-answer">${esc(choice.label)}</strong>
+      ${choice.detail ? `<p class="muted">${esc(choice.detail)}</p>` : ""}
+      <label>Comment (optional)<textarea id="choice-comment" rows="2" maxlength="24000">${esc(edit.note || "")}</textarea></label>
+      <div class="card-actions">${button("confirm-choice", "Confirm choice", "primary", `id="confirm-choice" data-index="${edit.choiceIndex}" ${stale ? "disabled" : ""}`)}
+      ${button("change-choice", "Change choice", "quiet")}</div></section>`;
   }
 
   const responderName = (engine) => ({ claude: "Claude", codex: "Codex", owner: "card owner" })[engine];
@@ -637,9 +680,19 @@
     const sendAction = sendable
       ? button("send", "Send reply", "primary", !draft.trim() || note.trim() || stale ? "disabled" : "")
       : "";
+    const chosen = selectedChoice(c, working);
+    const awaitingAgent =
+      c.decision === "approve" && !c.pickedUp && !c.claimedBy && !c.deliveryError && !c.resolution;
+    const pickupText = awaitingAgent
+      ? Date.now() < Date.parse(c.undoUntil)
+        ? "Your session can pick up this answer after the 30-second Undo window."
+        : ownerSession?.pickupAt && ["claude", "codex"].includes(ownerSession.harness)
+          ? "Send a message in the linked chat to trigger its next pickup check."
+          : "The answer is ready for the session’s next pickup check."
+      : "";
     const decision =
       view === "history"
-        ? `<div class="draft-box"><div class="eyebrow">${esc(status(c))}</div><p class="text-block">${esc(c.answer)}</p>${c.deliveryError && !c.pickedUp ? `<p>Check the provider before retrying. ${esc(c.deliveryError)}</p>` : ""}${c.handoff?.draft ? `<p class="text-block">${esc(c.handoff.draft)}</p>` : ""}${c.note ? `<p class="text-block">${esc(c.note)}</p>` : ""}${c.outcome && c.outcome !== c.answer ? `<p>${esc(c.outcome)}</p>` : ""}</div>`
+        ? `<div class="draft-box"><div class="eyebrow">${esc(status(c))}</div><p class="text-block">${esc(c.answer)}</p>${c.deliveryError && !c.pickedUp ? `<p>Check the provider before retrying. ${esc(c.deliveryError)}</p>` : ""}${c.handoff?.draft ? `<p class="text-block">${esc(c.handoff.draft)}</p>` : ""}${c.note ? `<p class="receipt-note"><strong>Your comment</strong><span class="text-block">${esc(c.note)}</span></p>` : ""}${pickupText ? `<p class="hint">${esc(pickupText)}</p>` : ""}${c.outcome && c.outcome !== c.answer ? `<p>${esc(c.outcome)}</p>` : ""}</div>`
         : "";
     const localHeader = embeddedCard
       ? thread.menu
@@ -651,18 +704,22 @@
       ${c.blocks ? `<p class="impact"><b>Holds up</b> ${esc(c.blocks)}</p>` : c.reason && c.reason !== "The source asks for a decision." ? `<p class="reason">${esc(c.reason)}</p>` : ""}
       ${thread.notice}
       ${reviewable && (c.draft || working?.draft !== undefined) ? `<div class="draft-box"><label class="draft-title" for="draft">Draft reply</label>${c.destination ? `<div class="muted">To ${esc(c.destination)}</div>` : ""}<textarea id="draft" maxlength="24000" aria-label="Draft reply">${esc(draft)}</textarea><label class="details"><input type="checkbox" id="remember" ${working?.remember ? "checked" : ""}> Use this draft as a writing example for ${esc(c.project)} · ${esc(c.source)}</label></div>` : ""}
-      ${reviewable && (working?.note !== undefined || (!c.draft && !c.options.length)) ? `<label class="draft-box">Note or other answer<textarea id="note" maxlength="24000">${esc(note)}</textarea></label>` : ""}
+      ${reviewable && !chosen && (working?.note !== undefined || (!c.draft && !c.options.length)) ? `<label class="draft-box">Note or other answer<textarea id="note" maxlength="24000">${esc(note)}</textarea></label>` : ""}
       ${editConflict ? `<div class="context-change"><strong>The saved decision changed.</strong><p>Current board draft</p><p class="text-block">${esc(c.draft || "No draft")}</p>${button("rebase", "Use my edits", "", newMessages ? "disabled" : "")} ${button("discard", "Discard edits")}</div>` : ""}
       ${decision}
       ${c.canReconcile ? button("reconcile", "Resolve delivery", "primary") : ""}
       ${c.newReview ? `<p><a href="#${esc(data.cards.find((x) => x.id === c.newReview)?.view || "inbox")}/${esc(c.newReview)}">Open fresh review</a></p>` : ""}
       ${
         reviewable
-          ? `<div class="choose"><div class="choice-heading"><strong>${c.options.length > 1 ? "Choose an answer" : "Your answer"}</strong><small>For ${esc(c.session || c.sessionId)}</small></div>
-            ${choiceButtons(c, stale)}${button("other", "Use my answer", "primary", (stale ? "disabled " : "") + (note.trim() ? "" : "hidden"))}${button("open-chat", '<kbd aria-hidden="true">O</kbd><span class="choice-copy"><strong>Other</strong><small>Ask a question or write your own answer.</small></span>', "choice other-choice", 'aria-label="Other" aria-keyshortcuts="O" aria-description="Ask a question or write your own answer"')}</div>
-        ${conversation(c, true)}
-        ${sendable ? `<div class="native-send">${sendAction}<small>To ${esc(c.destination)} · 30 seconds to undo</small></div>` : ""}
-        <div class="card-foot"><span>${button("snooze", "◷ Snooze 1h", "quiet", stale && working ? "disabled" : "")} ${button("dismiss", "Dismiss", "quiet")} ${button("note", "Add note", "quiet")} ${data.sources.engine !== "rules" ? button("suggest", "Draft with " + (data.sources.engine === "claude" ? "Claude" : "Codex"), "quiet", stale ? "disabled" : "") : ""} ${!c.draft && working?.draft === undefined ? button("edit", "Add draft", "quiet") : ""}${button("save", "Save draft", "quiet", (stale ? "disabled " : "") + (draft.trim() && draft !== c.draft ? "" : "hidden"))}</span><span id="edit-state">${working ? (activeDrafts.restored.has(c.id) ? "Restored from this browser" : draftStatus()) : ""}</span>${!editConflict ? button("discard", "Discard edits", "quiet", working ? "" : "hidden") : ""}</div>`
+          ? `<div class="choose">${
+              chosen
+                ? choiceConfirmation(chosen, working, stale)
+                : `<div class="choice-heading"><strong>${c.options.length > 1 ? "Choose an answer" : "Your answer"}</strong><small>For ${esc(c.session || c.sessionId)}</small></div>
+            ${choiceButtons(c, stale)}${button("other", "Use my answer", "primary", (stale ? "disabled " : "") + (note.trim() ? "" : "hidden"))}${button("open-chat", '<kbd aria-hidden="true">O</kbd><span class="choice-copy"><strong>Other</strong><small>Ask a question or write your own answer.</small></span>', "choice other-choice", 'aria-label="Other" aria-keyshortcuts="O" aria-description="Ask a question or write your own answer"')}`
+            }</div>
+        ${chosen ? "" : conversation(c, true)}
+        ${sendable && !chosen ? `<div class="native-send">${sendAction}<small>To ${esc(c.destination)} · 30 seconds to undo</small></div>` : ""}
+        <div class="card-foot"><span>${button("snooze", "◷ Snooze 1h", "quiet", stale && working ? "disabled" : "")} ${button("dismiss", "Dismiss", "quiet")} ${chosen ? "" : button("note", "Add note", "quiet")} ${data.sources.engine !== "rules" ? button("suggest", "Draft with " + (data.sources.engine === "claude" ? "Claude" : "Codex"), "quiet", stale ? "disabled" : "") : ""} ${!c.draft && working?.draft === undefined ? button("edit", "Add draft", "quiet") : ""}${button("save", "Save draft", "quiet", (stale ? "disabled " : "") + (draft.trim() && draft !== c.draft ? "" : "hidden"))}</span><span id="edit-state">${working ? (activeDrafts.restored.has(c.id) ? "Restored from this browser" : draftStatus()) : ""}</span>${!editConflict ? button("discard", "Discard edits", "quiet", working ? "" : "hidden") : ""}</div>`
           : ""
       }
       ${!reviewable && c.questions?.length && openChats.get(c.id) === false ? button("open-chat", "Show conversation") : ""}
@@ -1015,6 +1072,15 @@
       activeDrafts.set(c.id, edit);
       return;
     }
+    if (e.target.id === "choice-comment") {
+      const c = current(),
+        edit = activeDrafts.get(c.id);
+      if (selectedChoice(c, edit)) {
+        activeDrafts.set(c.id, { ...edit, note: e.target.value });
+        $("edit-state").textContent = draftStatus();
+      }
+      return;
+    }
     if (!["draft", "note"].includes(e.target.id)) return;
     const c = current(),
       edit = activeDrafts.get(c.id) || newEdit(c);
@@ -1024,7 +1090,7 @@
     const save = document.querySelector('[data-action="save"]'),
       other = document.querySelector('[data-action="other"]');
     save.hidden = !edit.draft?.trim() || edit.draft === c.draft;
-    other.hidden = !edit.note?.trim();
+    if (other) other.hidden = !edit.note?.trim();
     const send = document.querySelector('[data-action="send"]');
     if (send)
       send.disabled =
@@ -1113,7 +1179,9 @@
       render();
     }
     if (act === "note" || act === "edit") editor(act === "edit" ? "draft" : "note");
-    if (act === "approve" || act === "other") await review("approve", act === "other" ? -1 : idx);
+    if (act === "select-choice") chooseAnswer(idx);
+    if (act === "change-choice") changeChoice();
+    if (act === "confirm-choice" || act === "other") await review("approve", act === "other" ? -1 : idx);
     if (["dismiss", "snooze", "undo", "review"].includes(act)) await review(act);
     if (act === "send") await review("send");
     if (act === "save") await review("draft");
@@ -1141,6 +1209,16 @@
     }
   });
   document.addEventListener("keydown", (e) => {
+    if (
+      e.key === "Escape" &&
+      !e.isComposing &&
+      !$("dialog").open &&
+      document.querySelector(".choice-confirm")
+    ) {
+      e.preventDefault();
+      changeChoice();
+      return;
+    }
     if (e.key === "Escape" && embeddedCard && !e.defaultPrevented && !$("dialog").open && !e.isComposing) {
       e.preventDefault();
       if (e.target.closest(".discussion")) document.querySelector('[data-action="close-chat"]')?.click();
@@ -1192,8 +1270,12 @@
     if (key === "e") editor("draft");
     if (key === "s") review("snooze");
     if (key === "x") review("dismiss");
-    if (key === "a" && current().options.length === 1) review("approve");
-    if (/^[1-6]$/.test(key) && Number(key) <= current().options.length) review("approve", Number(key) - 1);
+    if (key === "a" && current().options.length === 1)
+      document.querySelector('[data-action="select-choice"]')?.click();
+    if (/^[1-6]$/.test(key))
+      document
+        .querySelector('[data-action="select-choice"][data-index="' + (Number(key) - 1) + '"]')
+        ?.click();
   });
   window.addEventListener("message", (e) => {
     if (
