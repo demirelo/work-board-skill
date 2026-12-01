@@ -21,7 +21,7 @@ Find the configured board first. For a local database or a loopback board URL,
 follow the CLI workflow in `references/local-board.md`. For a new board, offer
 the local workspace. For an existing claude.ai URL, use the artifact workflow below.
 
-For a local board, register the existing session with its native ID, harness, project, and a short title. Post its cards with that same owner ID. Supply the exact session link when available. Check `directions --owner SESSION_ID` during pickup. Acknowledge a direction when you receive it. See `references/local-board.md` for commands and link support.
+For a new local board, offer **Import sessions** to link existing sessions across harnesses. When a pickup hook supplies a database path and owner ID, use those values and the session’s registered project. For manual setup, register the existing session with its native ID, harness, project, and a short title. Post its cards with that same owner ID. Supply the exact session link when available. Check `directions --owner SESSION_ID` during pickup. Acknowledge a direction when you receive it. See `references/local-board.md` for commands and link support.
 
 Answer follow-up questions in the conversation on the original card. On a local
 board, check `questions --owner SESSION_ID` during pickup and use `reply` for

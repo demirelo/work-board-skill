@@ -3,6 +3,7 @@
 import json
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import threading
 import uuid
@@ -12,7 +13,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import discussion, feed, intake, steering, store, tasks, triage, worker
+from . import (
+    discussion,
+    feed,
+    intake,
+    onboarding,
+    pickup_hooks,
+    steering,
+    store,
+    tasks,
+    triage,
+    worker,
+)
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "local"
 FILES = {
@@ -23,6 +35,7 @@ FILES = {
     "/board.css": ("board.css", "text/css"),
     "/items.js": ("items.js", "text/javascript"),
     "/item-drawer.js": ("item-drawer.js", "text/javascript"),
+    "/session-import.js": ("session-import.js", "text/javascript"),
     "/workspace.js": ("workspace.js", "text/javascript"),
     "/workspace.css": ("workspace.css", "text/css"),
     "/board.js": ("board.js", "text/javascript"),
@@ -124,6 +137,7 @@ class Workspaces:
                         workspace=row["name"], folder="", github="", remote={}, replies=False
                     )
                 db = store.connect(path, check_same_thread=False)
+                store.initialize(db)
                 self.boards[key] = (path, BoardSnapshot(db, self.mode, sources))
             return self.boards[key]
 
@@ -256,6 +270,28 @@ class Handler(BaseHTTPRequestHandler):
                         data["project"],
                         data.get("url"),
                     )
+                elif self.path == "/api/import/preview":
+                    result = self.server.previews.preview(db, path)
+                elif self.path == "/api/import/apply":
+                    result = self.server.previews.apply(db, path, data)
+                elif self.path == "/api/import/pickup":
+                    demo = self.server.mode == "demo"
+                    if "enabled" in data:
+                        if demo:
+                            raise ValueError("Open a personal board to enable session pickup.")
+                        if type(data["enabled"]) is not bool:
+                            raise ValueError("Choose Enable or Disable.")
+                        pickup_hooks.configure(path, data["harness"], data["enabled"])
+                    result = (
+                        {"connections": [], "folders": onboarding.follow_folders(db)}
+                        if demo
+                        else pickup_hooks.overview(db, path)
+                    )
+                    result["demo"] = demo
+                elif self.path == "/api/import/unfollow":
+                    harness = store.text_value(data["harness"], "harness", 32, True)
+                    folder = store.text_value(data["folder"], "project folder", 4096, True)
+                    result = onboarding.unfollow(db, harness, folder)
                 elif self.path == "/api/direction":
                     result = steering.send(db, data)
                 elif self.path == "/api/task":
@@ -298,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     return self.reply(404, {"error": "Unknown path."})
                 self.reply(200, result)
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, sqlite3.Error, subprocess.SubprocessError):
             self.reply(
                 503, {"error": "The local service could not complete this request. Try again."}
             )
@@ -327,6 +363,7 @@ def serve(
             chatEngines=[name for name in ("claude", "codex") if shutil.which(name)],
         )
         http.workspaces = Workspaces(path, mode, http.sources)
+        http.previews = onboarding.Previews(onboarding.sample_scan if mode == "demo" else None)
         if replies:
             threading.Thread(target=worker.send_loop, args=(path, owner, stop), daemon=True).start()
         if folder or github or remote:

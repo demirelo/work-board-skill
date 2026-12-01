@@ -171,6 +171,7 @@ async function main() {
     await require("./thread_browser.cjs")(browser, url + "/review", cli);
     await require("./artifact_browser.cjs")(browser, root);
     await require("./workspace_browser.cjs")(browser, url, cli);
+    await require("./import_browser.cjs")(browser, root);
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

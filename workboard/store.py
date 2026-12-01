@@ -55,6 +55,9 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS directions (id TEXT PRIMARY KEY, owner TEXT NOT NULL, text TEXT NOT NULL, createdAt TEXT NOT NULL, receivedAt TEXT, reply TEXT, repliedAt TEXT);
         CREATE INDEX IF NOT EXISTS direction_owner ON directions(owner,createdAt);
         CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, harness TEXT NOT NULL, label TEXT NOT NULL, project TEXT NOT NULL, seenAt TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS session_imports (owner TEXT PRIMARY KEY, folder TEXT NOT NULL, observedAt TEXT NOT NULL, pickupAt TEXT, signature TEXT);
+        CREATE TABLE IF NOT EXISTS session_folders (harness TEXT NOT NULL, folder TEXT NOT NULL, project TEXT NOT NULL, PRIMARY KEY(harness,folder));
+        CREATE TABLE IF NOT EXISTS session_exclusions (harness TEXT NOT NULL, folder TEXT NOT NULL, owner TEXT NOT NULL, PRIMARY KEY(harness,folder,owner));
         CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS task_ops (id TEXT PRIMARY KEY, digest TEXT NOT NULL, result INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE);

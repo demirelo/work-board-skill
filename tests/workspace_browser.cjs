@@ -169,7 +169,7 @@ module.exports = async function workspaceBrowser(browser, url, cli) {
     await menu.getByRole("button", { name: "Create workspace" }).click();
     await menu.getByLabel("Workspace name").fill("Isolated QA");
     await menu.getByRole("button", { name: "Create workspace" }).click();
-    await page.getByRole("heading", { name: "You’re all caught up" }).waitFor();
+    await page.getByRole("heading", { name: "Bring your sessions into Work Board" }).waitFor();
     assert.equal(await page.locator(".inbox-row").count(), 0);
     assert.equal(await page.locator("#workspace-name").innerText(), "Isolated QA");
     await launch("Switch workspace").click();

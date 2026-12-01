@@ -15,6 +15,7 @@ import {
   sessionAction,
 } from "./items.js";
 import { ItemDrawer } from "./item-drawer.js";
+import { makeImporter } from "./session-import.js";
 
 const $ = (id) => document.getElementById(id);
 const titles = {
@@ -59,6 +60,20 @@ let restoreOpener = null,
   toastTimer;
 const root = $("canvas"),
   menu = $("menu-dialog");
+const importer = makeImporter({
+  api,
+  showMenu,
+  closeMenu,
+  refresh,
+  openSessions: (linkedProjects) => {
+    if (project && !linkedProjects.includes(project)) {
+      project = "";
+      remember("project", "");
+    }
+    route("sessions");
+  },
+});
+let startImport = params.get("setup") === "import";
 function remember(k, v) {
   try {
     localStorage.setItem("wb:" + space + ":" + k, v);
@@ -276,13 +291,19 @@ function render() {
   if (view === "inbox") {
     auxURL = "";
     const waitingItems = waiting();
+    const firstRun = !project && !data.sessions.length && !data.cards.length && !data.tasks.length;
     root.innerHTML = waitingItems.length
       ? decisionInbox(waitingItems, project)
       : blank(
-          "You’re all caught up",
-          project
-            ? "No open decisions for " + project + "."
-            : "New decisions from your sessions will appear here.",
+          firstRun ? "Bring your sessions into Work Board" : "You’re all caught up",
+          firstRun
+            ? "Choose the sessions you want to steer from this inbox."
+            : project
+              ? "No open decisions for " + project + "."
+              : "New decisions from your sessions will appear here.",
+          !project && !data.sessions.length
+            ? '<button class="primary" data-import>Import sessions</button>'
+            : "",
         );
   } else if (canvasViews.has(view)) {
     auxURL = "";
@@ -334,9 +355,7 @@ function render() {
     auxURL = "";
     const group = data.sessions.filter((s) => !project || s.project === project);
     root.innerHTML =
-      '<div class="section-head"><h2>Linked sessions</h2><button data-link>' +
-      icon("add") +
-      "Link existing session</button></div>" +
+      '<div class="section-head"><h2>Linked sessions</h2><div class="session-tools"><button class="plain" data-pickup>Pickup settings</button><button data-link>Link manually</button><button class="primary" data-import>Import sessions</button></div></div>' +
       (group.length
         ? '<div class="sessions-list">' +
           group
@@ -354,7 +373,7 @@ function render() {
                 " · " +
                 esc(s.project) +
                 '</p></div><span class="session-time">' +
-                (pending ? pending + " queued" : "Last contact " + esc(dateLabel(s.seenAt, true))) +
+                (pending ? pending + " queued" : esc(sessionTime(s))) +
                 "</span>" +
                 sessionAction(s) +
                 '<button class="small-action" data-direction="' +
@@ -364,7 +383,12 @@ function render() {
             })
             .join("") +
           "</div>"
-        : blank("No linked sessions", "Link a session that already exists in its harness."));
+        : blank(
+            "No linked sessions",
+            project
+              ? "This project has no linked sessions."
+              : "Choose Import sessions to find sessions on this computer.",
+          ));
   } else {
     const u = new URL("/review", location.href);
     u.searchParams.set("embed", "panel");
@@ -427,6 +451,13 @@ async function refresh(force = false) {
       }
       render();
       if (sessionDialog && menu.open) showSession(sessionDialog, false);
+      if (startImport) {
+        startImport = false;
+        const url = new URL(location.href);
+        url.searchParams.delete("setup");
+        history.replaceState(null, "", url);
+        importer.open(data.mode === "demo");
+      }
     } catch (err) {
       offline = true;
       if (!data)
@@ -517,6 +548,12 @@ function projectPicker() {
 }
 function command() {
   picker("Quick search", [
+    {
+      label: "Import sessions",
+      icon: "layers",
+      note: "Sessions",
+      run: () => importer.open(data.mode === "demo"),
+    },
     ...Object.entries(titles).map(([key, label]) => ({
       label,
       icon: "dashboard",
@@ -727,6 +764,11 @@ function linkSession() {
     showSession(v.id);
   });
 }
+function sessionTime(s) {
+  if (s.pickupAt) return "Pickup checked " + dateLabel(s.pickupAt, true);
+  if (s.importedActivity) return "Last activity " + dateLabel(s.importedActivity, true);
+  return "Last contact " + dateLabel(s.seenAt, true);
+}
 function showSession(id, open = true) {
   const s = data.sessions.find((x) => x.id === id);
   if (!s) return;
@@ -739,8 +781,8 @@ function showSession(id, open = true) {
     esc(harnessName(s)) +
     " · " +
     esc(s.project) +
-    "</p><p>Last contact " +
-    esc(dateLabel(s.seenAt, true)) +
+    "</p><p>" +
+    esc(sessionTime(s)) +
     '</p><div class="session-actions">' +
     sessionAction(s) +
     '<button class="primary" data-direction="' +
@@ -777,7 +819,7 @@ function directionForm(owner = "") {
       blank(
         "Link a session first",
         "Directions go to a specific session in its harness.",
-        "<button data-link>Link existing session</button>",
+        '<button class="primary" data-import>Import sessions</button> <button data-link>Link manually</button>',
       ),
     );
     return;
@@ -883,6 +925,8 @@ document.addEventListener("click", (e) => {
     render();
   } else if (b.dataset.session) showSession(b.dataset.session);
   else if (b.dataset.direction) directionForm(b.dataset.direction);
+  else if (b.hasAttribute("data-import")) importer.open(data?.mode === "demo");
+  else if (b.hasAttribute("data-pickup")) importer.settings();
   else if (b.hasAttribute("data-link")) linkSession();
   else if (b.dataset.copy) copy(b.dataset.copy);
   else if (b.hasAttribute("data-retry")) refresh(true);

@@ -17,7 +17,7 @@ cd work-board-skill
 python3 -m workboard serve --demo
 ```
 
-Open [the local board](http://127.0.0.1:8765). The demo uses sample data in a temporary database. To keep your own decisions, run `python3 -m workboard serve`. Open **Board tools → Decision inbox → New decision** to create a card, or link a session from **Sessions**.
+Open [the local board](http://127.0.0.1:8765). The demo uses sample data in a temporary database. To keep your own decisions, run `python3 -m workboard serve`. Choose **Import sessions** on a new board or open it from **Sessions**. Pick a project or individual sessions from Codex, Claude Code, Antigravity, or Gemini CLI. Enable **Session pickup** once per harness to let each linked session find its board on a normal turn. [Session setup](references/local-board.md#import-sessions)
 
 - **Pick a project** at the top. Your inbox, work views, and history keep that selection. **Review next** opens the first decision for that project.
 - **Review** the source and the consequence of each choice. A drawer keeps the inbox in view. Each decision keeps its own answer. Use the dedicated reviewer in **Board tools** for thread activity and keyboard triage.

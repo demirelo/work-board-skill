@@ -2,9 +2,26 @@
 
 Run commands from the repository root. The server listens on the IPv4 loopback interface. It stores your board at `~/.work-board/board.sqlite3`. Set `WORK_BOARD_DB` for every participating process to select another board. You can also put `--db PATH` before each subcommand.
 
+## Import sessions
+
+Choose **Import sessions** in the empty Inbox or in **Sessions**. Work Board scans local session indexes and groups the results by project folder. Search by session title, project, or folder. **Open now** shows Claude Code sessions with a live local process and a session socket. Other rows show the last known activity. The preview includes up to 160 sessions per harness from the last 14 days, plus verified open sessions within that limit.
+
+Select individual sessions or use a project checkbox. The import adds their native IDs, titles, folders, and activity times to this workspace. Conversation messages stay in the harness. A native ID keeps a card linked to its owner even if two sessions have the same name. Cloud-only sessions with no local record can use **Link manually**.
+
+Choose **Enable** for each harness that should pick up work. On the next supported turn, the harness gives a linked session the skill path, the board database, its owner ID, and the number of pending items. **Pickup checked** appears after the hook runs. A queued direction shows **Received** only when its owner acknowledges it. Follow any trust or reload prompt in the harness.
+
+| Harness | Local discovery | Pickup event and user settings |
+| --- | --- | --- |
+| Codex | Local thread database or session index | `UserPromptSubmit` in `~/.codex/hooks.json`. Review and trust the hook in `/hooks`. [Codex hooks](https://developers.openai.com/codex/hooks) |
+| Claude Code | Interactive session registry and project indexes or session filenames | `UserPromptSubmit` in `~/.claude/settings.json`. [Claude Code hooks](https://code.claude.com/docs/en/hooks) |
+| Antigravity | Conversation summary indexes for the app, CLI, and IDE | `PreInvocation` in `~/.gemini/config/hooks.json`. [Antigravity hooks](https://antigravity.google/docs/hooks) |
+| Gemini CLI | Session file metadata in its project cache | `BeforeAgent` in `~/.gemini/settings.json`. [Gemini CLI hooks](https://geminicli.com/docs/hooks/reference/) |
+
+Select **Follow these project folders** to link new or resumed sessions when they run in the same folder and harness. Sessions you skip in that preview stay out. You can later follow folders for sessions you already linked. Use **Sessions → Pickup settings** to stop following a folder or disable a hook. The demo provides sample sessions for trying the import flow.
+
 ## Link an existing session
 
-Open **Sessions → Link existing session**. Use the same session ID when you register the session and when you post its cards with `ingest --owner`. An active agent can also register from the CLI. For example, run this from a Codex session with its native thread ID in the environment.
+Open **Sessions → Link manually**. Use the same session ID when you register the session and when you post its cards with `ingest --owner`. An active agent can also register from the CLI. For example, run this from a Codex session with its native thread ID in the environment.
 
 ```sh
 python3 -m workboard session "$CODEX_THREAD_ID" --harness codex --label "Checkout review" --project Atlas
@@ -29,7 +46,7 @@ python3 -m workboard direction-ack DIRECTION_ID --owner SESSION_ID --reply 'The 
 
 **Queued** means the message is on this board. **Received** means the owner acknowledged it. **Replied** includes the owner's response. A disconnected owner can pick up messages later. Session registration records its last contact.
 
-Claude Code can pick up pending questions and directions when you submit a prompt. To opt in, add a `UserPromptSubmit` command hook to the settings for that project. Use your checkout path and the same database as the board. The hook registers the session ID supplied by Claude Code. The agent can then use `reply` or `direction-ack`. [Claude Code hooks](https://code.claude.com/docs/en/hooks)
+If you already use the project-level Claude Code integration, you can keep its `UserPromptSubmit` hook. This older integration registers all sessions that run in that project. Choose one pickup method per board and harness. Use your checkout path and the same database as the board. The hook registers the session ID supplied by Claude Code. The agent can then use `reply` or `direction-ack`. [Claude Code hooks](https://code.claude.com/docs/en/hooks)
 
 ```json
 {"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"cd '/path/to/work-board-skill' && python3 -m workboard --db '/path/to/board.sqlite3' claude-hook"}]}]}}

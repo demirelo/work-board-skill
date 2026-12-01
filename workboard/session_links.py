@@ -76,7 +76,8 @@ def destination(harness, owner, supplied=None):
 
 def listed(db):
     rows = db.execute(
-        "SELECT s.*, l.url FROM sessions s LEFT JOIN session_links l ON l.owner=s.id ORDER BY label,id"
+        "SELECT s.*, l.url, i.observedAt AS importedActivity, i.pickupAt FROM sessions s "
+        "LEFT JOIN session_links l ON l.owner=s.id LEFT JOIN session_imports i ON i.owner=s.id ORDER BY label,id"
     )
     return [
         {**dict(row), "url": destination(row["harness"], row["id"], row["url"])} for row in rows
