@@ -1,12 +1,14 @@
 import { dateLabel, esc, harnessName, icon } from "./items.js";
 
 const nameOf = (h) => (h === "gemini" ? "Gemini CLI" : harnessName(h));
-const selectable = (s, includeLinked = false) => !s.conflict && (!s.linked || (includeLinked && !!s.folder));
+const selectable = (s, includeLinked = false) =>
+  !s.conflict && !s.archived && (!s.linked || (includeLinked && !!s.folder));
 const groupKey = (s) => s.folder || "";
+const currentT3 = (s) => ["Active in T3 Code", "Pinned in T3 Code"].includes(s.t3Section);
 
 function suggestedSelection(sessions) {
   const choices = sessions.filter((s) => selectable(s));
-  const open = choices.filter((s) => s.active);
+  const open = choices.filter((s) => s.active || currentT3(s));
   if (open.length) return new Set(open.map((s) => s.key));
   const projects = new Set(),
     keys = new Set();
@@ -33,12 +35,12 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
     return openPage(title, '<p class="import-loading" aria-busy="true" role="status">' + esc(text) + "</p>");
   }
 
-  async function open(demo = false) {
+  async function open(demo = false, initialHarness = "", includeHistory = false, previous = []) {
     const loader = waiting("Import sessions", "Looking for local sessions…");
     try {
-      const preview = await api("/api/import/preview", {});
+      const preview = await api("/api/import/preview", { includeT3History: includeHistory });
       if (!loader.isConnected || !body.closest("dialog").open) return;
-      picker(preview, demo);
+      picker(preview, demo, initialHarness, includeHistory, previous);
     } catch (err) {
       if (!loader.isConnected) return;
       loader.innerHTML =
@@ -47,9 +49,9 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
     }
   }
 
-  function picker(preview, demo) {
+  function picker(preview, demo, initialHarness, includeHistory, previous) {
     const all = preview.sessions,
-      selected = new Set();
+      selected = new Set(previous.filter((k) => all.some((s) => s.key === k)));
     const available = preview.sources.filter((s) => s.status === "available");
     const unreadable = preview.sources
       .filter((s) => s.status === "unavailable")
@@ -67,10 +69,13 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
         (all.length
           ? '<div class="import-filters"><input type="search" placeholder="Search sessions or projects" aria-label="Search sessions or projects" autofocus><select aria-label="Harness"><option value="">All harnesses</option>' +
             filters +
-            '</select><select aria-label="Session activity"><option value="">Last 14 days</option><option value="open">Open now</option></select></div>'
+            '</select><select aria-label="Session activity"><option value="">Current and recent</option><option value="open">Open now</option></select></div>'
           : "") +
         (all.length
           ? '<div class="import-selection"><span role="status" data-selection></span><button type="button" class="plain" data-suggest></button></div>'
+          : "") +
+        (available.some((s) => s.harness === "t3")
+          ? '<button type="button" class="plain import-history" data-t3-history></button>'
           : "") +
         '<div class="import-results" aria-label="Sessions by project"></div>' +
         (unreadable.length
@@ -80,8 +85,8 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
           : "") +
         (all.length
           ? '<label class="import-follow"><input type="checkbox" name="follow"' +
-            (all.some((s) => !s.conflict && s.folder) ? "" : " disabled") +
-            "><span>Follow these project folders<small>With pickup enabled, link new or resumed sessions. Keep skipped sessions out.</small></span></label>"
+            (all.some((s) => !s.conflict && !s.archived && s.folder) ? "" : " disabled") +
+            "><span>Follow these project folders<small>Link new or resumed sessions. T3 Code updates while the board is open. Other harnesses use session pickup.</small></span></label>"
           : "") +
         '<p role="alert"></p><div class="import-actions"><button class="plain" data-link>Link manually</button><button class="primary" data-apply>Import selected</button></div>',
     );
@@ -90,12 +95,21 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
     const [search, harness, activity] = panel.querySelectorAll(
       ".import-filters input,.import-filters select",
     );
+    if (harness && available.some((source) => source.harness === initialHarness))
+      harness.value = initialHarness;
     if (!all.length) {
       submit.hidden = true;
       const retry = document.createElement("button");
       retry.dataset.import = "";
       retry.textContent = "Scan again";
       submit.after(retry);
+    }
+    const history = panel.querySelector("[data-t3-history]");
+    if (history) {
+      history.textContent = includeHistory
+        ? "Hide settled and migrated T3 history"
+        : "Show recent T3 history";
+      history.onclick = () => open(demo, "t3", !includeHistory, [...selected]);
     }
     const follow = panel.querySelector("[name=follow]");
     const expanded = new Set();
@@ -116,9 +130,15 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
         const hidden = selected.size - visible.filter((s) => selected.has(s.key)).length;
         const status = selected.size
           ? selected.size + " selected" + (hidden ? " · " + hidden + " outside this filter" : "")
-          : visible.length + (visible.length === 1 ? " session" : " sessions");
+          : harness?.value === "t3" && !includeHistory
+            ? visible.length + (visible.length === 1 ? " current thread" : " current threads")
+            : visible.length + (visible.length === 1 ? " session" : " sessions");
         panel.querySelector("[data-selection]").textContent = status;
-        const kind = visible.some((s) => s.active && selectable(s)) ? "open" : "recent";
+        const kind = visible.some((s) => currentT3(s) && selectable(s))
+          ? "current"
+          : visible.some((s) => s.active && selectable(s))
+            ? "open"
+            : "recent";
         suggest.textContent = selected.size
           ? "Clear selection"
           : "Select " + suggested.size + " " + kind + (suggested.size === 1 ? " session" : " sessions");
@@ -138,6 +158,11 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
       }
     }
     function draw() {
+      if (history) history.hidden = !!harness && harness.value !== "t3";
+      if (activity) {
+        activity.hidden = harness?.value === "t3";
+        if (activity.hidden) activity.value = "";
+      }
       const query = search?.value.trim().toLowerCase() || "";
       visible = all.filter(
         (s) =>
@@ -174,11 +199,13 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
                 .map((s) => {
                   const status = s.conflict
                     ? "ID in use"
-                    : s.linked
-                      ? "Linked"
-                      : s.active
-                        ? "Open now"
-                        : dateLabel(s.observedAt);
+                    : s.archived
+                      ? "Archived"
+                      : s.linked
+                        ? "Linked"
+                        : s.active
+                          ? "Open now"
+                          : s.t3Section || dateLabel(s.observedAt);
                   return (
                     '<label class="import-row"><input type="checkbox" data-key="' +
                     esc(s.key) +
@@ -220,7 +247,7 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
           "</strong><p>" +
           (all.length
             ? "Try another search or filter."
-            : "Open a local session in Codex, Claude Code, Antigravity, or Gemini CLI and scan again.") +
+            : "Open a session in Codex, Claude Code, T3 Code, Antigravity, or Gemini CLI and scan again.") +
           "</p></div>";
       buttons();
     }
@@ -312,7 +339,9 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
         '<p class="import-intro">' +
         (info.demo
           ? "The demo uses sample sessions. Open a personal board to enable pickup."
-          : "Enable pickup once per harness. Linked sessions can then read board questions and directions on their next turn.") +
+          : result?.harnesses.includes("t3") && result.harnesses.length === 1
+            ? "Open the linked thread or send a direction from Sessions."
+            : "Enable pickup once per harness. Linked sessions can then read board questions and directions on their next turn.") +
         "</p>" +
         ordered
           .map(

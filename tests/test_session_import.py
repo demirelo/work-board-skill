@@ -130,7 +130,10 @@ class SessionImportTest(unittest.TestCase):
             + json.dumps({"content": "PRIVATE TRANSCRIPT"}),
         )
         result = discovery.scan(self.home, self.now)
-        self.assertTrue(all(s["status"] == "available" for s in result["sources"]))
+        self.assertEqual(
+            {s["harness"] for s in result["sources"] if s["status"] == "available"},
+            {"codex", "claude", "gemini", "antigravity"},
+        )
         by_id = {s["id"]: s for s in result["sessions"]}
         self.assertEqual(set(by_id), {ids[n] for n in (0, 4, 6, 7, 8)})
         self.assertEqual(by_id[ids[4]]["label"], "Review")
@@ -184,6 +187,7 @@ class SessionImportTest(unittest.TestCase):
                 "antigravity": "unavailable",
                 "claude": "not_found",
                 "gemini": "not_found",
+                "t3": "not_found",
             },
         )
         self.assertEqual(discovery.observed("2026-11-30T08:44:20.123456987Z").microsecond, 123456)
@@ -222,8 +226,8 @@ class SessionImportTest(unittest.TestCase):
             "keys": [x["key"] for x in scan["sessions"]],
             "follow": True,
         }
-        self.assertEqual(index.apply(self.db, self.path, payload)["added"], 3)
-        self.assertEqual(index.apply(self.db, self.path, payload)["existing"], 4)
+        self.assertEqual(index.apply(self.db, self.path, payload)["added"], 4)
+        self.assertEqual(index.apply(self.db, self.path, payload)["existing"], 5)
         rows = {x["id"]: x for x in session_links.listed(self.db)}
         row = rows[source["id"]]
         self.assertEqual(
@@ -310,6 +314,8 @@ class SessionImportTest(unittest.TestCase):
         )
         for s in scan["sessions"]:
             h = s["harness"]
+            if h not in pickup_hooks.EVENTS:
+                continue
             owner = s["id"]
             folder = s["folder"]
             with self.subTest(h=h):

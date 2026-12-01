@@ -172,6 +172,7 @@ async function main() {
     await require("./artifact_browser.cjs")(browser, root);
     await require("./workspace_browser.cjs")(browser, url, cli);
     await require("./import_browser.cjs")(browser, root);
+    await require("./session_actions_browser.cjs")(browser, root);
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

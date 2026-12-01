@@ -55,6 +55,10 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS directions (id TEXT PRIMARY KEY, owner TEXT NOT NULL, text TEXT NOT NULL, createdAt TEXT NOT NULL, receivedAt TEXT, reply TEXT, repliedAt TEXT);
         CREATE INDEX IF NOT EXISTS direction_owner ON directions(owner,createdAt);
         CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, harness TEXT NOT NULL, label TEXT NOT NULL, project TEXT NOT NULL, seenAt TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS t3_follow_cursors (folder TEXT PRIMARY KEY, environment TEXT NOT NULL, at TEXT NOT NULL, afterId TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS t3_delivery (id TEXT PRIMARY KEY, status TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS session_launches (id TEXT PRIMARY KEY, digest TEXT NOT NULL, harness TEXT NOT NULL, folder TEXT NOT NULL, project TEXT NOT NULL, label TEXT NOT NULL, state TEXT NOT NULL, owner TEXT);
+        CREATE TABLE IF NOT EXISTS session_lifecycle (owner TEXT PRIMARY KEY, archivedAt TEXT, version INTEGER NOT NULL, nativeArchived INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS session_imports (owner TEXT PRIMARY KEY, folder TEXT NOT NULL, observedAt TEXT NOT NULL, pickupAt TEXT, signature TEXT);
         CREATE TABLE IF NOT EXISTS session_folders (harness TEXT NOT NULL, folder TEXT NOT NULL, project TEXT NOT NULL, PRIMARY KEY(harness,folder));
         CREATE TABLE IF NOT EXISTS session_exclusions (harness TEXT NOT NULL, folder TEXT NOT NULL, owner TEXT NOT NULL, PRIMARY KEY(harness,folder,owner));
@@ -291,7 +295,7 @@ def state(db, when=None):
     threads = {row["card"]: row for row in db.execute("SELECT * FROM thread_items")}
     conversations = {}
     for row in db.execute(
-        "SELECT id,card,engine,question,askedAt,answer,answeredAt,error FROM questions ORDER BY askedAt,id"
+        "SELECT q.id,q.card,q.engine,q.question,q.askedAt,q.answer,q.answeredAt,q.error,t.status AS nativeDelivery FROM questions q LEFT JOIN t3_delivery t ON t.id=('question:' || q.id) ORDER BY q.askedAt,q.id"
     ):
         conversations.setdefault(row["card"], []).append(dict(row))
     for card in cards:
@@ -313,14 +317,25 @@ def state(db, when=None):
             card["id"],
         )
 
+    from .session_lifecycle import work
+
+    jobs = records(db, "jobs")
+    directions = [
+        dict(row)
+        for row in db.execute(
+            "SELECT d.*,t.status AS nativeDelivery FROM directions d LEFT JOIN t3_delivery t ON t.id=('direction:' || d.id) ORDER BY createdAt,d.id"
+        )
+    ]
+    workload = work(cards, jobs, directions)
+    sessions = session_links.listed(db)
+    for s in sessions:
+        s["work"] = workload.get(s["id"], {})
     return dict(
         cards=sorted(cards, key=order),
-        jobs=records(db, "jobs"),
+        jobs=jobs,
         tasks=records(db, "tasks"),
-        directions=[
-            dict(row) for row in db.execute("SELECT * FROM directions ORDER BY createdAt,id")
-        ],
-        sessions=session_links.listed(db),
+        directions=directions,
+        sessions=sessions,
         rules=prefs,
         settings=settings(db),
         time=timestamp(when),

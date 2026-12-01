@@ -4,7 +4,7 @@ Run commands from the repository root. The server listens on the IPv4 loopback i
 
 ## Import sessions
 
-Choose **Import sessions** in the empty Inbox or in **Sessions**. Work Board scans local session indexes and groups the results by project folder. Search by session title, project, or folder. **Open now** shows Claude Code sessions with a live local process and a session socket. Other rows show the last known activity. The preview includes up to 160 sessions per harness from the last 14 days, plus verified open sessions within that limit.
+Choose **Import sessions** in the empty Inbox or in **Sessions**. Work Board scans local session indexes and groups the results by project folder. Search by session title, project, or folder. **Open now** shows Claude Code sessions with a live local process and a session socket. Other rows show the last known activity. Most harnesses show recent activity from the last 14 days. T3 Code starts with its active and pinned threads, even when their last activity was earlier. In the T3 Code filter, choose **Show recent T3 history** to include settled, snoozed, and migrated threads from the last 14 days. Each harness has a preview limit of 160. A thread can be active in the T3 sidebar while its model is idle.
 
 Select individual sessions or use a project checkbox. The import adds their native IDs, titles, folders, and activity times to this workspace. Conversation messages stay in the harness. A native ID keeps a card linked to its owner even if two sessions have the same name. Cloud-only sessions with no local record can use **Link manually**.
 
@@ -15,9 +15,22 @@ Choose **Enable** for each harness that should pick up work. On the next support
 | Codex | Local thread database or session index | `UserPromptSubmit` in `~/.codex/hooks.json`. Review and trust the hook in `/hooks`. [Codex hooks](https://developers.openai.com/codex/hooks) |
 | Claude Code | Interactive session registry and project indexes or session filenames | `UserPromptSubmit` in `~/.claude/settings.json`. [Claude Code hooks](https://code.claude.com/docs/en/hooks) |
 | Antigravity | Conversation summary indexes for the app, CLI, and IDE | `PreInvocation` in `~/.gemini/config/hooks.json`. [Antigravity hooks](https://antigravity.google/docs/hooks) |
+| T3 Code | Active and pinned threads in the local T3 Code index. The preview excludes subagents, side chats, and workflow steps. | An explicit direction or owner question goes to the linked local thread through the T3 CLI. [T3 Code thread actions](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/outside-agents.md) |
 | Gemini CLI | Session file metadata in its project cache | `BeforeAgent` in `~/.gemini/settings.json`. [Gemini CLI hooks](https://geminicli.com/docs/hooks/reference/) |
 
-Select **Follow these project folders** to link new or resumed sessions when they run in the same folder and harness. Sessions you skip in that preview stay out. You can later follow folders for sessions you already linked. Use **Sessions → Pickup settings** to stop following a folder or disable a hook. The demo provides sample sessions for trying the import flow.
+Select **Follow these project folders** to link new or resumed sessions when they run in the same folder and harness. Sessions you skip in that preview stay out. You can later follow folders for sessions you already linked. Use **Sessions → Pickup settings** to stop following a folder or disable a hook. The board checks followed T3 Code folders while the board is open. The demo provides sample sessions for trying the import flow.
+
+## Create a card or session
+
+Use **New → Decision card** to write a question in the selected project. Choose a linked owner when the question belongs to a session. Add choices or context if needed.
+
+Use **New → Session** for a first message. Choose the harness and project folder. The session uses the harness defaults. Expand **Model and thinking effort** to change supported settings. T3 Code uses its project default. If the project has no default, Work Board shows the last model used in that project or in T3 Code. For a new setup, choose a provider and model once. T3 Code starts the thread in its registered project. Its receipt includes **Open session**. Codex, Claude Code, Antigravity, and Gemini CLI open in a terminal on this computer. An enabled pickup hook can link the returned session ID at its first turn. You can also use **Import sessions**.
+
+## Archive a session
+
+Open its details in **Sessions** and select **Archive session**. The board keeps its cards, replies, and history. When its last handoff finishes, **Ready to archive** appears in the session list. Choose **Sessions → Archived → Restore** to bring it back.
+
+For a local Codex or T3 Code thread with no pending board work, the confirmation also offers a native archive. T3 Code asks you to approve thread changes. Work Board keeps that grant in memory until it expires or you stop the server. Its native archive stops new messages to that thread until you restore it. The board sends the ordinary archive or restore action to the harness you chose. [T3 Code sidebar and archive](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/thread-sidebar.md)
 
 ## Link an existing session
 
@@ -30,6 +43,7 @@ python3 -m workboard ingest --owner "$CODEX_THREAD_ID" --project Atlas /path/to/
 
 | Session | What the card opens |
 | --- | --- |
+| T3 Code thread | The exact environment and thread from its local index. [T3 Code thread links](https://github.com/pingdotgg/t3code/blob/v0.1.13/packages/shared/src/threadLinks.ts) |
 | Codex thread | The installed app at `codex://threads/<thread-uuid>`. Register the harness-provided `--url` if the link includes a remote `hostId`. |
 | Claude Desktop chat | A copied `https://claude.ai/chat/<uuid>` or native chat link opens that conversation in Claude Desktop. [Claude Desktop links](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link) |
 | Claude Code cloud session | A `session_…` or `cse_…` ID opens the session on the web. You can also register its copied URL. [Claude Code cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web) |

@@ -17,12 +17,14 @@ cd work-board-skill
 python3 -m workboard serve --demo
 ```
 
-Open [the local board](http://127.0.0.1:8765). The demo uses sample data in a temporary database. To keep your own decisions, run `python3 -m workboard serve`. Choose **Import sessions** on a new board or open it from **Sessions**. Pick a project or individual sessions from Codex, Claude Code, Antigravity, or Gemini CLI. Enable **Session pickup** once per harness to let each linked session find its board on a normal turn. [Session setup](references/local-board.md#import-sessions)
+Open [the local board](http://127.0.0.1:8765). The demo uses sample data in a temporary database. To keep your own decisions, run `python3 -m workboard serve`. Choose **Import sessions** on a new board or open it from **Sessions**. Pick a project or individual sessions from Codex, Claude Code, T3 Code, Antigravity, or Gemini CLI. The T3 Code preview opens with its active and pinned threads. Enable **Session pickup** once per harness to let each linked session find its board on a normal turn. [Session setup](references/local-board.md#import-sessions)
 
+- **New** creates a decision card or starts a session. A session uses the selected harness and project. Expand **Model and thinking effort** to override its defaults.
+- **Archive session** moves a linked session to the board archive. You can also archive it in a supported native app. Restore it from **Sessions → Archived**.
 - **Pick a project** at the top. Your inbox, work views, and history keep that selection. **Review next** opens the first decision for that project.
 - **Review** the source and the consequence of each choice. A drawer keeps the inbox in view. Each decision keeps its own answer. Use the dedicated reviewer in **Board tools** for thread activity and keyboard triage.
 - **Ask a follow-up** through **Other**. Claude, Codex, or the card owner can reply. The conversation stays on the card. Only an explicit decision releases work to its owner.
-- **Open session** on a linked card to continue in Codex or Claude Desktop, Claude Code on the web, or an Antigravity Remote Control conversation. Other sessions can expose their ID for manual pickup. See [supported session links](references/local-board.md#link-an-existing-session).
+- **Open session** on a linked card to continue in Codex, T3 Code, Claude Desktop, Claude Code on the web, or an Antigravity Remote Control conversation. Other sessions can expose their ID for manual pickup. See [supported session links](references/local-board.md#link-an-existing-session).
 - **Send direction** in Sessions to leave a message for an exact owner. Work Board shows when the owner picks it up or replies.
 - **All work** holds the Board, List, and Table views. Add a task inline or open its drawer for subtasks, comments, and activity.
 - **Connect** a Gmail search, a Slack channel, Google Calendar invitations, or GitHub notifications. A watched folder also accepts email, calendar, Slack event, and JSON files.

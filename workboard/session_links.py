@@ -4,6 +4,8 @@ import re
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from uuid import UUID
 
+from . import t3
+
 TOKEN = r"[A-Za-z0-9_-]{1,180}"
 CLOUD_ID = r"(?:session_|cse_)[A-Za-z0-9_-]{1,160}"
 
@@ -26,6 +28,11 @@ def destination(harness, owner, supplied=None):
         return ""
     if not isinstance(supplied, str) or len(supplied) > 2048 or any(ord(c) < 33 for c in supplied):
         raise ValueError("Invalid session link.")
+    if harness == "t3":
+        env = t3.link_environment(supplied, owner)
+        if env:
+            return t3.url(env, owner)
+        raise ValueError("Paste the T3 Code link for this thread.")
     u = urlsplit(supplied)
     query = parse_qsl(u.query, keep_blank_values=True, strict_parsing=True) if u.query else []
     if not u.fragment:
@@ -76,9 +83,15 @@ def destination(harness, owner, supplied=None):
 
 def listed(db):
     rows = db.execute(
-        "SELECT s.*, l.url, i.observedAt AS importedActivity, i.pickupAt FROM sessions s "
-        "LEFT JOIN session_links l ON l.owner=s.id LEFT JOIN session_imports i ON i.owner=s.id ORDER BY label,id"
+        "SELECT s.*, l.url, i.observedAt AS importedActivity, i.pickupAt, a.archivedAt, "
+        "COALESCE(a.version,0) AS archiveVersion, COALESCE(a.nativeArchived,0) AS nativeArchived FROM sessions s "
+        "LEFT JOIN session_links l ON l.owner=s.id LEFT JOIN session_imports i ON i.owner=s.id LEFT JOIN session_lifecycle a ON a.owner=s.id ORDER BY label,id"
     )
-    return [
-        {**dict(row), "url": destination(row["harness"], row["id"], row["url"])} for row in rows
-    ]
+    sessions = []
+    for row in rows:
+        s = dict(row)
+        s["url"] = destination(s["harness"], s["id"], s["url"])
+        if s["harness"] == "t3":
+            s["canSend"] = not s["nativeArchived"] and t3.can_send(s["id"], s["url"])
+        sessions.append(s)
+    return sessions

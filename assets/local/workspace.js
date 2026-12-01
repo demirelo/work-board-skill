@@ -16,6 +16,7 @@ import {
 } from "./items.js";
 import { ItemDrawer } from "./item-drawer.js";
 import { makeImporter } from "./session-import.js";
+import { sessionActions, readyToArchive } from "./session-actions.js";
 
 const $ = (id) => document.getElementById(id);
 const titles = {
@@ -74,6 +75,27 @@ const importer = makeImporter({
   },
 });
 let startImport = params.get("setup") === "import";
+let sessionTab = params.get("sessionState") === "archived" ? "archived" : "active";
+function viewSessions(tab = "active") {
+  sessionTab = tab;
+  const url = new URL(location.href);
+  if (tab === "archived") url.searchParams.set("sessionState", tab);
+  else url.searchParams.delete("sessionState");
+  history.replaceState(null, "", url);
+  route("sessions");
+}
+const actions = sessionActions({
+  api,
+  showMenu,
+  closeMenu,
+  refresh,
+  notify,
+  getData: () => data,
+  getProject: () => project,
+  submitForm,
+  openCard: openItem,
+  viewSessions,
+});
 function remember(k, v) {
   try {
     localStorage.setItem("wb:" + space + ":" + k, v);
@@ -140,7 +162,9 @@ function readRoute() {
     selected = "";
   }
   if (selected && ["history", "reference", "snoozed"].includes(view)) view = "work";
-  project = new URL(location.href).searchParams.get("project") || "";
+  const filter = new URL(location.href).searchParams;
+  project = filter.get("project") || "";
+  sessionTab = filter.get("sessionState") === "archived" ? "archived" : "active";
 }
 function route(next, id = "", replace = false) {
   const url = new URL(location.href);
@@ -193,7 +217,7 @@ function paintNav() {
   $("primary-nav").innerHTML =
     nav("inbox", "inbox", "Inbox", count) +
     nav("work", "dashboard", "All work") +
-    nav("sessions", "layers", "Sessions", scoped.length) +
+    nav("sessions", "layers", "Sessions", scoped.filter((s) => !s.archivedAt).length) +
     '<div class="side-section"><span class="side-text">Personal</span></div>' +
     nav("mine", "inbox", "My Work") +
     nav("mentions", "alternate_email", "Mentions") +
@@ -248,7 +272,7 @@ function paintControls() {
   $("sort").title = "Sort by " + sortNames[sort];
 }
 function sessionStrip() {
-  const scoped = data.sessions.filter((s) => !project || s.project === project);
+  const scoped = data.sessions.filter((s) => !s.archivedAt && (!project || s.project === project));
   if (!scoped.length) return "";
   return (
     '<div class="session-strip"><button class="strip-label" data-nav="sessions">Sessions</button>' +
@@ -353,9 +377,31 @@ function render() {
     }
   } else if (view === "sessions") {
     auxURL = "";
-    const group = data.sessions.filter((s) => !project || s.project === project);
+    const scoped = data.sessions.filter((s) => !project || s.project === project);
+    const archived = scoped.filter((s) => s.archivedAt).length;
+    const group = scoped.filter((s) => !!s.archivedAt === (sessionTab === "archived"));
+    const tabs =
+      archived || sessionTab === "archived"
+        ? '<div class="session-tabs" role="group" aria-label="Session list">' +
+          ["active", "archived"]
+            .map(
+              (k) =>
+                '<button data-session-tab="' +
+                k +
+                '" aria-pressed="' +
+                (k === sessionTab) +
+                '">' +
+                (k === "active" ? "Active" : "Archived") +
+                " <small>" +
+                (k === "active" ? scoped.length - archived : archived) +
+                "</small></button>",
+            )
+            .join("") +
+          "</div>"
+        : "";
     root.innerHTML =
       '<div class="section-head"><h2>Linked sessions</h2><div class="session-tools"><button class="plain" data-pickup>Pickup settings</button><button data-link>Link manually</button><button class="primary" data-import>Import sessions</button></div></div>' +
+      tabs +
       (group.length
         ? '<div class="sessions-list">' +
           group
@@ -373,21 +419,32 @@ function render() {
                 " · " +
                 esc(s.project) +
                 '</p></div><span class="session-time">' +
-                (pending ? pending + " queued" : esc(sessionTime(s))) +
+                (s.archivedAt
+                  ? "Archived " + esc(dateLabel(s.archivedAt))
+                  : readyToArchive(s)
+                    ? '<button class="plain" data-archive="' + esc(s.id) + '">Ready to archive</button>'
+                    : pending
+                      ? pending + " queued"
+                      : esc(sessionTime(s))) +
                 "</span>" +
                 sessionAction(s) +
-                '<button class="small-action" data-direction="' +
-                esc(s.id) +
-                '">Send direction</button></article>'
+                (s.archivedAt
+                  ? '<button class="small-action" data-archive="' + esc(s.id) + '">Restore</button>'
+                  : '<button class="small-action" data-direction="' +
+                    esc(s.id) +
+                    '">Send direction</button>') +
+                "</article>"
               );
             })
             .join("") +
           "</div>"
         : blank(
-            "No linked sessions",
-            project
-              ? "This project has no linked sessions."
-              : "Choose Import sessions to find sessions on this computer.",
+            sessionTab === "archived" ? "No archived sessions" : "No linked sessions",
+            sessionTab === "archived"
+              ? "Sessions you archive appear here."
+              : project
+                ? "This project has no linked sessions."
+                : "Choose Import sessions to find sessions on this computer.",
           ));
   } else {
     const u = new URL("/review", location.href);
@@ -455,8 +512,9 @@ async function refresh(force = false) {
         startImport = false;
         const url = new URL(location.href);
         url.searchParams.delete("setup");
+        url.searchParams.delete("harness");
         history.replaceState(null, "", url);
-        importer.open(data.mode === "demo");
+        importer.open(data.mode === "demo", params.get("harness"));
       }
     } catch (err) {
       offline = true;
@@ -548,6 +606,8 @@ function projectPicker() {
 }
 function command() {
   picker("Quick search", [
+    { label: "New decision card", icon: "add", note: "New", run: actions.card },
+    { label: "New session", icon: "add", note: "New", run: actions.start },
     {
       label: "Import sessions",
       icon: "layers",
@@ -746,6 +806,7 @@ function linkSession() {
     claude: "Claude Code",
     antigravity: "Antigravity",
     gemini: "Gemini",
+    t3: "T3 Code",
     other: "Other",
   };
   showMenu(
@@ -785,16 +846,35 @@ function showSession(id, open = true) {
     esc(sessionTime(s)) +
     '</p><div class="session-actions">' +
     sessionAction(s) +
-    '<button class="primary" data-direction="' +
+    (s.archivedAt
+      ? ""
+      : '<button class="primary" data-direction="' + esc(s.id) + '">Send direction</button>') +
+    '<button data-archive="' +
     esc(s.id) +
-    '">Send direction</button></div>' +
+    '">' +
+    (s.archivedAt ? "Restore session" : "Archive session") +
+    "</button>" +
+    (!s.archivedAt && s.nativeArchived
+      ? '<button data-restore-harness="' + esc(s.id) + '">Restore in ' + esc(harnessName(s)) + "</button>"
+      : "") +
+    "</div>" +
     (msgs.length
       ? '<h3>Directions</h3><ol class="comments">' +
         msgs
           .map(
             (d) =>
               "<li><small>" +
-              esc(d.reply ? "Replied" : d.receivedAt ? "Received" : "Queued for pickup") +
+              esc(
+                d.reply
+                  ? "Replied"
+                  : d.receivedAt
+                    ? "Received"
+                    : d.nativeDelivery === "sent"
+                      ? "Sent to T3 Code"
+                      : d.nativeDelivery === "unconfirmed"
+                        ? "Delivery unconfirmed"
+                        : "Queued for pickup",
+              ) +
               " · " +
               esc(dateLabel(d.createdAt, true)) +
               "</small><p>" +
@@ -812,7 +892,9 @@ function showSession(id, open = true) {
   sessionDialog = id;
 }
 function directionForm(owner = "") {
-  const sessions = data.sessions.filter((s) => !project || s.project === project || s.id === owner);
+  const sessions = data.sessions.filter(
+    (s) => !s.archivedAt && (!project || s.project === project || s.id === owner),
+  );
   if (!sessions.length) {
     showMenu(
       "Send direction",
@@ -842,14 +924,31 @@ function directionForm(owner = "") {
     "Send direction",
     '<form id="direction-form" class="edit-form"><label>To session' +
       recipients +
-      '</label><label>Direction<textarea name="text" placeholder="What should this session do next?" required maxlength="8000" autofocus></textarea></label><small>The session can acknowledge this message when it checks Work Board.</small><small role="status"></small><button class="primary" type="submit">Queue direction</button></form>',
+      '</label><label>Direction<textarea name="text" placeholder="What should this session do next?" required maxlength="8000" autofocus></textarea></label><small data-delivery>The session can acknowledge this message when it checks Work Board.</small><small role="status"></small><button class="primary" type="submit">Queue direction</button></form>',
   );
+  const form = $("direction-form");
+  const direct = () =>
+    data.mode !== "demo" && sessions.find((s) => s.id === form.elements.owner.value)?.canSend === true;
+  const label = () => {
+    form.querySelector('[type="submit"]').textContent = direct() ? "Send to T3 Code" : "Queue direction";
+    form.querySelector("[data-delivery]").textContent = direct()
+      ? "T3 Code queues this message in the selected thread."
+      : "The session can acknowledge this message when it checks Work Board.";
+  };
+  label();
+  form.elements.owner.onchange = label;
   submitForm("direction-form", async (v) => {
-    await api("/api/direction", { ...v, requestId: token });
+    const result = await api("/api/direction", { ...v, requestId: token, native: direct() });
     closeMenu();
     await refresh(true);
     showSession(v.owner);
-    notify("Direction queued for pickup.");
+    notify(
+      result.nativeDelivery === "sent"
+        ? "Sent to T3 Code."
+        : result.nativeDelivery === "unconfirmed"
+          ? "Saved on board. Check delivery in T3 Code."
+          : "Direction queued for pickup.",
+    );
   });
 }
 function toolsMenu() {
@@ -870,6 +969,9 @@ $("project-menu").onclick = () => {
 };
 $("command").onclick = () => {
   if (data) command();
+};
+$("new-entry").onclick = () => {
+  if (data) actions.menu($("new-entry"));
 };
 $("new-task").onclick = () => inlineAdd(stage || "todo");
 $("filters").onclick = filters;
@@ -925,6 +1027,11 @@ document.addEventListener("click", (e) => {
     render();
   } else if (b.dataset.session) showSession(b.dataset.session);
   else if (b.dataset.direction) directionForm(b.dataset.direction);
+  else if (b.hasAttribute("data-new-card")) actions.card();
+  else if (b.hasAttribute("data-new-session")) actions.start();
+  else if (b.dataset.archive) actions.archive(b.dataset.archive);
+  else if (b.dataset.restoreHarness) actions.archive(b.dataset.restoreHarness, true);
+  else if (b.dataset.sessionTab) viewSessions(b.dataset.sessionTab);
   else if (b.hasAttribute("data-import")) importer.open(data?.mode === "demo");
   else if (b.hasAttribute("data-pickup")) importer.settings();
   else if (b.hasAttribute("data-link")) linkSession();

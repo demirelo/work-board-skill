@@ -11,6 +11,7 @@ export const providers = {
   claude: "Claude Code",
   antigravity: "Antigravity",
   gemini: "Gemini",
+  t3: "T3 Code",
 };
 export function harnessName(s) {
   if (typeof s === "string") return providers[s] || s;

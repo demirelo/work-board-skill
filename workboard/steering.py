@@ -18,6 +18,10 @@ def send(db, request):
             if (row["owner"], row["text"]) != (owner, text):
                 raise store.Conflict("This direction ID already belongs to another message.")
             return dict(row)
+        if db.execute(
+            "SELECT 1 FROM session_lifecycle WHERE owner=? AND archivedAt IS NOT NULL", (owner,)
+        ).fetchone():
+            raise store.Conflict("Restore this session before sending a new direction.")
         db.execute(
             "INSERT INTO directions(id,owner,text,createdAt) VALUES(?,?,?,?)",
             (key, owner, text, store.timestamp()),

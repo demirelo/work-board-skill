@@ -5,15 +5,16 @@ import threading
 import time
 from datetime import timedelta
 
-from . import discovery, session_links, store
+from . import discovery, session_links, store, t3
 
 
-def sample_scan():
+def sample_scan(include_t3_history=False):
     examples = [
         ("codex", "Atlas", "Review the mobile layout", False),
         ("claude", "Atlas", "Choose the release scope", True),
         ("antigravity", "Studio", "Prepare the preview", False),
         ("gemini", "Studio", "Check the onboarding copy", False),
+        ("t3", "Studio", "Review the release checklist", False),
     ]
     result = []
     for n, (harness, project, label, active) in enumerate(examples, 1):
@@ -26,8 +27,9 @@ def sample_scan():
                 project=project,
                 label=label,
                 active=active,
+                t3Section="Active in T3 Code" if harness == "t3" else "",
                 folder="/examples/" + project,
-                url="",
+                url="https://app.t3.codes/threads/sample/" + owner if harness == "t3" else "",
                 observedAt=store.timestamp(store.now() - timedelta(hours=n)),
             )
         )
@@ -43,8 +45,10 @@ class Previews:
         self.lock = threading.Lock()
         self.cache = {}
 
-    def preview(self, db, path):
-        scan = self.reader()
+    def preview(self, db, path, include_history=False):
+        if type(include_history) is not bool:
+            raise ValueError("Choose whether to include T3 Code history.")
+        scan = self.reader(include_t3_history=True) if include_history else self.reader()
         now = time.monotonic()
         token = secrets.token_urlsafe(24)
         entries = {x["key"]: x for x in scan["sessions"]}
@@ -54,6 +58,10 @@ class Previews:
                 del self.cache[next(iter(self.cache))]
             self.cache[token] = (now + 900, str(path), entries)
         owners = {r["id"]: r["harness"] for r in db.execute("SELECT id,harness FROM sessions")}
+        archived = {
+            r[0]
+            for r in db.execute("SELECT owner FROM session_lifecycle WHERE archivedAt IS NOT NULL")
+        }
         follows = {
             (r["harness"], r["folder"])
             for r in db.execute("SELECT harness,folder FROM session_folders")
@@ -75,7 +83,9 @@ class Previews:
                     )
                 }
                 | {
+                    "t3Section": x.get("t3Section", ""),
                     "linked": owners.get(x["id"]) == x["harness"],
+                    "archived": x["id"] in archived,
                     "conflict": x["id"] in owners and owners[x["id"]] != x["harness"],
                     "following": (x["harness"], x["folder"]) in follows,
                 }
@@ -121,6 +131,16 @@ class Previews:
                     (x["id"], x["folder"], x["observedAt"]),
                 )
                 if x["folder"] and follow:
+                    if x["harness"] == "t3":
+                        db.execute(
+                            "INSERT OR IGNORE INTO t3_follow_cursors VALUES(?,?,?,?)",
+                            (
+                                x["folder"],
+                                t3.link_environment(x.get("url") or "", x["id"]),
+                                store.timestamp(),
+                                "",
+                            ),
+                        )
                     folders.add((x["harness"], x["folder"]))
                     db.execute(
                         "INSERT OR IGNORE INTO session_folders VALUES(?,?,?)",
@@ -166,6 +186,8 @@ def follow_folders(db):
 
 def unfollow(db, harness, folder):
     with store.transaction(db):
+        if harness == "t3":
+            db.execute("DELETE FROM t3_follow_cursors WHERE folder=?", (folder,))
         db.execute("DELETE FROM session_folders WHERE harness=? AND folder=?", (harness, folder))
         db.execute("DELETE FROM session_exclusions WHERE harness=? AND folder=?", (harness, folder))
     return {"removed": True}

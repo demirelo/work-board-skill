@@ -11,13 +11,14 @@ from itertools import islice
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import session_links, store
+from . import session_links, store, t3
 
 HARNESSES = {
     "codex": "Codex",
     "claude": "Claude Code",
     "antigravity": "Antigravity",
     "gemini": "Gemini CLI",
+    "t3": "T3 Code",
 }
 LIMIT = 160
 
@@ -376,18 +377,24 @@ def gemini(root, emit, cutoff):
     return True
 
 
-def scan(home=None, now=None):
+def scan(home=None, now=None, include_t3_history=False):
     home = Path(home or Path.home())
     now = now or store.now()
     cutoff = now - timedelta(days=14)
     records = {}
     sources = []
 
-    def emit(harness, id_, title, folder, stamp, active=False, url=""):
-        if not isinstance(id_, str) or not session_links.native_id(id_):
+    def emit(harness, id_, title, folder, stamp, active=False, url="", project=None, t3_section=""):
+        if not isinstance(id_, str) or not (
+            t3.valid_id(id_) if harness == "t3" else session_links.native_id(id_)
+        ):
             return
         at = observed(stamp)
-        if not at or (at < cutoff and not active):
+        if not at or (
+            at < cutoff
+            and not active
+            and t3_section not in ("Active in T3 Code", "Pinned in T3 Code")
+        ):
             return
         at = min(at, now)
         folder = local_folder(folder)
@@ -398,10 +405,17 @@ def scan(home=None, now=None):
             id=id_,
             harness=harness,
             label=label or HARNESSES[harness] + " · " + id_[:8],
-            project=(Path(folder).name or "Personal")[:160] if folder else "Unassigned",
+            project=(
+                project.strip()[:160]
+                if isinstance(project, str) and project.strip()
+                else (Path(folder).name or "Personal")[:160]
+                if folder
+                else "Unassigned"
+            ),
             folder=folder,
             observedAt=store.timestamp(at),
             active=bool(active),
+            t3Section=t3_section,
             url=url,
         )
         old = records.get(key)
@@ -431,19 +445,34 @@ def scan(home=None, now=None):
         else home / ".claude",
         "antigravity": home / ".gemini",
         "gemini": home / ".gemini",
+        "t3": t3.base(home),
     }
     for name, reader in (
         ("codex", codex),
         ("claude", claude),
         ("antigravity", antigravity),
         ("gemini", gemini),
+        (
+            "t3",
+            lambda root, emit, cutoff: t3.threads(
+                root, emit, cutoff, include_history=include_t3_history
+            ),
+        ),
     ):
         try:
             status = "available" if reader(roots[name], emit, cutoff) else "not_found"
         except (OSError, sqlite3.Error, ValueError):
             status = "unavailable"
         sources.append({"harness": name, "status": status})
-    ordered = sorted(records.values(), key=lambda r: (r["active"], r["observedAt"]), reverse=True)
+    ordered = sorted(
+        records.values(),
+        key=lambda r: (
+            r["active"],
+            r["t3Section"] in ("Active in T3 Code", "Pinned in T3 Code"),
+            r["observedAt"],
+        ),
+        reverse=True,
+    )
     kept = []
     counts = {}
     for row in ordered:

@@ -1,4 +1,5 @@
 import { esc, icon, stages, priority, progressMark, dateLabel, harnessName, sessionAction } from "./items.js";
+import { readyToArchive } from "./session-actions.js";
 
 const $ = (id) => document.getElementById(id);
 const options = (values, selected) =>
@@ -149,6 +150,12 @@ export class ItemDrawer {
             esc(item.card.sessionId) +
             '" title="Copy the pickup ID for this unlinked session">Copy session ID</button>'
           : "");
+    if (session && item.stage === "done" && readyToArchive(session)) {
+      const button = document.createElement("button");
+      button.dataset.archive = session.id;
+      button.textContent = "Archive session";
+      $("item-info").append(button);
+    }
     const tabs = {
       ...(item.card ? { decision: "Decision" } : {}),
       details: "Details",

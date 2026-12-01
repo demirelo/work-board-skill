@@ -1121,6 +1121,80 @@ textarea {
 .edit-form > button {
   justify-self: end;
 }
+.new-options {
+  display: grid;
+  gap: 4px;
+}
+.new-options button {
+  justify-content: flex-start;
+  min-height: 40px;
+}
+.optional-fields {
+  border-top: 1px solid var(--soft);
+}
+.optional-fields > summary {
+  padding: 10px 0 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.optional-fields label {
+  margin-top: 10px;
+}
+.session-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+.session-tabs button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.session-tabs small {
+  font-variant-numeric: tabular-nums;
+}
+.edit-form .check-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.edit-form .check-option input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.edit-form [data-connect] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.edit-form [data-connect][hidden] {
+  display: none;
+}
+.import-history {
+  color: var(--muted);
+  justify-self: start;
+  font-size: 12px;
+}
+#new-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  #new-entry {
+    min-height: 39px;
+    padding-inline: 6px;
+  }
+  #new-entry .mi {
+    display: none;
+  }
+  .utility h1,
+  .project-scope {
+    min-width: 0;
+  }
+}
 .edit-form small[role="status"]:empty {
   display: none;
 }

@@ -228,6 +228,12 @@ def context(db, db_path, harness, event):
         paths = event.get("workspacePaths")
         if isinstance(paths, list) and paths:
             folder = discovery.local_folder(paths[0])
+    token = os.environ.get("WORK_BOARD_LAUNCH")
+    if token and os.environ.get("WORK_BOARD_DB") == str(db_path):
+        from . import launch
+
+        with store.transaction(db):
+            launch.attach(db, token, harness, id_, folder)
     existing = db.execute("SELECT harness FROM sessions WHERE id=?", (id_,)).fetchone()
     if existing and existing["harness"] != harness:
         return {}
@@ -292,6 +298,13 @@ def context(db, db_path, harness, event):
             )
             if store.ready(r, id_, store.now())
         ]
+        if (
+            not (questions or directions or ready)
+            and db.execute(
+                "SELECT 1 FROM session_lifecycle WHERE owner=? AND archivedAt IS NOT NULL", (id_,)
+            ).fetchone()
+        ):
+            return {}
         signature = store.digest([questions, directions, sorted(ready)])
         last = store.parse_time(previous["pickupAt"])
         away = (store.now() - last).total_seconds() if last else float("inf")

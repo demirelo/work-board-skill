@@ -563,7 +563,11 @@
         const reply =
           q.answer ||
           q.error ||
-          (delayed ? "The reply did not finish. You can ask again." : "Waiting for " + author + "…");
+          (q.nativeDelivery === "unconfirmed"
+            ? "T3 Code did not confirm delivery. Open the session to check."
+            : delayed
+              ? "The reply did not finish. You can ask again."
+              : "Waiting for " + author + "…");
         return `<li><div class="chat-question"><b>You</b><p>${esc(q.question)}</p>${reviewable ? button("prepare-answer", "Prepare as my answer", "quiet", `data-question="${esc(q.id)}"`) : ""}
         </div><div class="chat-reply"><b>${esc(author)}</b><p>${esc(reply)}</p>${reviewable && !q.answer && !q.error && !delayed ? "<small>Decision stays open.</small>" : ""}</div></li>`;
       })
