@@ -21,6 +21,12 @@ Find the configured board first. For a local database or a loopback board URL,
 follow the CLI workflow in `references/local-board.md`. For a new board, offer
 the local workspace. For an existing claude.ai URL, use the artifact workflow below.
 
+Answer follow-up questions in the conversation on the original card. On a local
+board, check `questions --owner SESSION_ID` during pickup and use `reply` for
+each response. On an artifact, read the card's `q_` and `a_` fields as described
+in `references/schema.md`. A question requests information. Wait for an explicit
+decision before acting on a choice.
+
 ## Artifact board
 
 On a new artifact document, omit the `if_version` key entirely. On an existing document,
@@ -31,7 +37,7 @@ writing it, especially when a shell variable supplied the time or session ID.
 The page template is `assets/board.html`. It keeps itself current: live
 subscriptions, re-subscribed on focus, visibility and network changes, plus a
 10-minute re-read while the tab is visible (page database reads only, no
-Claude usage). A "Show" row filters the board to one project at a
+Claude usage). The project switcher filters Inbox, Jobs, and History to one project at a
 time (see the project filter in `references/schema.md`), so always prefix ids
 with the project. Its data lives in the artifact's
 database, which you read and write with the `ArtifactData` tool (load it with
@@ -60,6 +66,9 @@ If the user chooses a new artifact board:
    delivers the comment to every watching session; the page cannot pick
    one. "Sessions: who owns a card" says which session acts. The scheduled
    pickup stays the fallback for when no session is watching.
+   A wake-up that starts with `Card question` identifies a pending question
+   on the card. Run the same ownership check against the card record. The
+   owner writes the matching `a_` reply and leaves the choice open.
 3. Write `meta/board` with `{title, subtitle}` (for example
    `"Acme platform board"`, `"What needs Sam, then every job."`).
 4. Record the URL where future sessions will find it (project instructions
@@ -190,7 +199,7 @@ way the "Needs you" list goes empty while the user still owes answers.
 - `question`: one line ending in "?". Name the choice, not the background.
 - `context`: 2–5 short sentences: what you found, the evidence (numbers with
   the command that produced them), why it matters now.
-- `options`: 2–4 choices, your recommendation **first** with
+- `options`: 2–4 choices. When you recommend one, put it first and set
   `recommendFirst: true`. Each option must be actionable as written: when the
   user picks it, you can start without asking again. Use `{label, detail}`
   when an option needs a one-line consequence.
@@ -242,6 +251,8 @@ chat ("1", "go with the second"), map it to that card's option and write `status
 `answeredAt`, `pickedUp: true`, `pickedUpAt`, `pickedUpBy`, `outcome`.
 Otherwise the card stays open on the board. If the card belongs to another
 session, see "The user answers in the wrong chat".
+Echo the full choice when the user gives a number. If they chose a different
+option from the recommendation, identify the choice and the recommendation.
 
 ### 3. Keep jobs current
 

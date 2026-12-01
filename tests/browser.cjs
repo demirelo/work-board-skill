@@ -93,9 +93,10 @@ async function main() {
     await page.getByLabel("Search decisions").fill("no-match-example");
     await heading("No matches");
     await page.getByRole("button", { name: "Clear filters" }).click();
-    await page.getByRole("combobox", { name: "Filter by project" }).selectOption("Studio");
+    const projectBar = page.getByRole("group", { name: "Filter by project" });
+    await projectBar.getByRole("button", { name: "Studio", exact: true }).click();
     assert.equal(await page.locator(".queue-item").count(), 1);
-    await page.getByRole("combobox", { name: "Filter by project" }).selectOption("");
+    await projectBar.getByRole("button", { name: "All projects", exact: true }).click();
     await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
     await page.getByRole("dialog").waitFor();
     await page.keyboard.press("Escape");
@@ -142,12 +143,12 @@ async function main() {
       options: ["Accept"],
     }));
     writeFileSync(join(inbox, "replay.json"), JSON.stringify(events));
-    await page.waitForFunction(
-      () => Array.from(document.querySelector("#project").options).some((o) => o.value === "Keyboard replay"),
-      {},
-      { timeout: 25000 },
-    );
-    await page.getByRole("combobox", { name: "Filter by project" }).selectOption("Keyboard replay");
+    await projectBar.getByRole("button", { name: "Find project" }).click({ timeout: 25000 });
+    await page.getByRole("searchbox", { name: "Search projects" }).fill("Keyboard replay");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /Keyboard replay/ })
+      .click();
     await focusBody();
     const started = Date.now();
     for (let i = 0; i < 20; i++) {
@@ -167,6 +168,8 @@ async function main() {
         ((Date.now() - started) / 1000).toFixed(1) +
         " s.",
     );
+    await require("./thread_browser.cjs")(browser, url, cli);
+    await require("./artifact_browser.cjs")(browser, root);
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

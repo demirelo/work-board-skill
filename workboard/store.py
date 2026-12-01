@@ -53,7 +53,25 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS examples (card TEXT PRIMARY KEY, scope TEXT NOT NULL, draft TEXT NOT NULL, saved TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS cursors (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS thread_items (
+            sequence INTEGER PRIMARY KEY, card TEXT NOT NULL UNIQUE, thread_key TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS thread_order ON thread_items(thread_key, sequence);
+        CREATE TABLE IF NOT EXISTS questions (
+            id TEXT PRIMARY KEY, card TEXT NOT NULL, owner TEXT NOT NULL, engine TEXT NOT NULL,
+            question TEXT NOT NULL, askedAt TEXT NOT NULL, draft TEXT NOT NULL,
+            answer TEXT, answeredAt TEXT, error TEXT
+        );
+        CREATE INDEX IF NOT EXISTS question_order ON questions(card, askedAt);
     """)
+    if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+        with transaction(db):
+            if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+                old = sorted(records(db, "cards"), key=lambda c: (c.get("askedAt", ""), c["id"]))
+                for card in old:
+                    index_thread(db, card, advance=False)
+                set_setting(db, "boardId", uuid.uuid4().hex)
+                db.execute("PRAGMA user_version=1")
 
 
 @contextmanager
@@ -80,6 +98,48 @@ def read(db, table, key):
     if row is None:
         raise KeyError(key)
     return unpack(row)
+
+
+def index_thread(db, card, advance=True):
+    """Index a source event in its writer's transaction. Names alone never link threads."""
+    thread = card.get("thread")
+    source = card.get("source")
+    channel = card.get("destination", "") if source in ("Slack", "GitHub") else ""
+    group = (
+        digest([card.get("project"), source, card.get("sessionId"), channel, thread])
+        if thread
+        else card["id"]
+    )
+    if advance and thread:
+        siblings = db.execute(
+            "SELECT c.id, c.data FROM cards c JOIN thread_items t ON t.card=c.id WHERE t.thread_key=?",
+            (group,),
+        )
+        open_ids = [
+            (row["id"],) for row in siblings if json.loads(row["data"]).get("status") == "open"
+        ]
+        db.executemany("UPDATE cards SET version=version+1 WHERE id=?", open_ids)
+    db.execute("INSERT INTO thread_items(card,thread_key) VALUES (?,?)", (card["id"], group))
+
+
+def thread_context(db, key):
+    """Return events in intake order, with the review version from the same snapshot."""
+    rows = db.execute(
+        """SELECT c.* FROM thread_items t JOIN cards c ON c.id=t.card
+           WHERE t.thread_key=(SELECT thread_key FROM thread_items WHERE card=?)
+           ORDER BY t.sequence""",
+        (key,),
+    )
+    events = [unpack(row) for row in rows]
+    if not events:
+        raise KeyError(key)
+    current = next(c for c in events if c["id"] == key)
+    return {
+        "card": key,
+        "version": current["version"],
+        "latestEventId": events[-1]["eventId"],
+        "events": events,
+    }
 
 
 def write(db, table, key, data, version):
@@ -188,13 +248,17 @@ def reconcile(db, key, version, resolution, evidence, when=None):
                 "reason",
                 "replyProvider",
                 "triage",
+                "blocks",
+                "recommendFirst",
+                "evidenceQuote",
             )
             fresh = {field: card[field] for field in fields if field in card}
             fresh.update(
                 kind="decision", status="open", askedAt=timestamp(when), previousDecision=key
             )
             card["newReview"] = "review-" + uuid.uuid4().hex
-            write(db, "cards", card["newReview"], fresh, 0)
+            reopened = write(db, "cards", card["newReview"], fresh, 0)
+            index_thread(db, reopened)
         card.update(
             resolution=resolution,
             pickedUp=True,
@@ -211,7 +275,18 @@ def state(db, when=None):
     prefs = rules(db)
     weights = {tuple(rule["scope"]): rule["weight"] for rule in prefs}
     cards = records(db, "cards")
+    threads = {row["card"]: row for row in db.execute("SELECT * FROM thread_items")}
+    conversations = {}
+    for row in db.execute(
+        "SELECT id,card,engine,question,askedAt,answer,answeredAt,error FROM questions ORDER BY askedAt,id"
+    ):
+        conversations.setdefault(row["card"], []).append(dict(row))
     for card in cards:
+        if card["id"] in conversations:
+            card["questions"] = conversations[card["id"]]
+        thread = threads.get(card["id"])
+        if thread:
+            card.update(threadKey=thread["thread_key"], sequence=thread["sequence"])
         card["view"] = view(card, when)
         card["canReconcile"] = can_reconcile(card, when)
         card["weight"] = weights.get(tuple(json.loads(scope(card))), 0)
@@ -326,9 +401,14 @@ def update_card(db, key, version, action, params, when=None, via="board"):
                 undoUntil=timestamp(when + timedelta(seconds=UNDO_SECONDS)),
             )
             if approve:
+                context = thread_context(db, key)
+                if "seen" in params and params["seen"] != context["latestEventId"]:
+                    raise Conflict("A new message arrived. Review the thread before you approve.")
                 # A unique approval identity also distinguishes undo followed by a new approval.
                 payload = dict(
                     approvalId=str(uuid.uuid4()),
+                    reviewedVersion=version,
+                    seenEventId=context["latestEventId"],
                     card=key,
                     owner=card["sessionId"],
                     source=card["source"],

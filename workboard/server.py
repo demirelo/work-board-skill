@@ -2,6 +2,7 @@
 
 import json
 import secrets
+import shutil
 import subprocess
 import threading
 from contextlib import closing
@@ -10,13 +11,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import feed, intake, store, triage, worker
+from . import discussion, feed, intake, store, triage, worker
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "local"
 FILES = {
     "/": ("index.html", "text/html"),
     "/board.css": ("board.css", "text/css"),
     "/board.js": ("board.js", "text/javascript"),
+    "/drafts.js": ("drafts.js", "text/javascript"),
     "/favicon.ico": (None, "image/x-icon"),
 }
 
@@ -137,6 +139,27 @@ class Handler(BaseHTTPRequestHandler):
                         data.get("direction", ""),
                         data.get("draft", ""),
                     )
+                elif self.path == "/api/ask":
+                    engine = data.get("engine", "owner")
+                    if engine != "owner" and engine not in self.server.sources["chatEngines"]:
+                        raise ValueError("Choose a responder available on this computer.")
+                    result, created = discussion.ask(
+                        db,
+                        data["id"],
+                        data["requestId"],
+                        data["question"],
+                        engine,
+                        data.get("draft"),
+                    )
+                    if created and engine != "owner":
+                        model = (
+                            self.server.model if self.server.sources["engine"] == engine else None
+                        )
+                        threading.Thread(
+                            target=discussion.answer_with_model,
+                            args=(self.server.db_path, result, model),
+                            daemon=True,
+                        ).start()
                 elif self.path == "/api/new":
                     title = intake.text(data, "title", 500, True)
                     event = dict(
@@ -146,7 +169,9 @@ class Handler(BaseHTTPRequestHandler):
                         question=title,
                         body=intake.text(data, "body"),
                         priority=data.get("priority", "today"),
-                        options=["Take action"],
+                        options=data.get("options", []),
+                        blocks=intake.text(data, "blocks", 1000),
+                        recommendFirst=data.get("recommendFirst") is True,
                         reason="You added this decision.",
                     )
                     key, _ = intake.ingest(
@@ -183,11 +208,14 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
 
 
-def serve(path, port, mode, folder, github, project, owner, engine, runner, remote, replies):
+def serve(
+    path, port, mode, folder, github, project, owner, engine, runner, remote, replies, model=None
+):
     stop = threading.Event()
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as http:
         http.db_path, http.mode, http.owner = path, mode, owner
         http.runner = runner
+        http.model = model
         http.replies = replies
         http.sources = dict(
             folder=str(folder or ""),
@@ -196,6 +224,7 @@ def serve(path, port, mode, folder, github, project, owner, engine, runner, remo
             owner=owner,
             remote=remote,
             replies=replies,
+            chatEngines=[name for name in ("claude", "codex") if shutil.which(name)],
         )
         monitor = store.connect(path, check_same_thread=False)
         http.snapshot = BoardSnapshot(monitor, mode, http.sources)

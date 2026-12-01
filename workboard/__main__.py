@@ -7,12 +7,13 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import uuid
 from contextlib import closing, nullcontext
 from pathlib import Path
 
 from scripts.board_jobs import STAGES
 
-from . import connections, intake, server, store, triage, worker
+from . import connections, discussion, intake, server, store, triage, worker
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = Path.home() / ".work-board" / "board.sqlite3"
@@ -65,6 +66,20 @@ def arguments():
     subs.add_parser("list", help="Print the board as JSON")
     get = subs.add_parser("get", help="Read a card and its current version")
     get.add_argument("id")
+    thread = subs.add_parser(
+        "thread", help="Read a decision with its source thread in intake order"
+    )
+    thread.add_argument("id")
+    ask = subs.add_parser("ask", help="Ask the owning agent a question on an open card")
+    ask.add_argument("id")
+    ask.add_argument("--text", required=True)
+    ask.add_argument("--request-id", help="Reusable UUID for idempotent intake")
+    questions = subs.add_parser("questions", help="Read unanswered card questions for an owner")
+    questions.add_argument("--owner", required=True)
+    reply = subs.add_parser("reply", help="Answer a card question without recording a decision")
+    reply.add_argument("id", help="Question ID")
+    reply.add_argument("--owner", required=True)
+    reply.add_argument("--text", required=True)
     review = subs.add_parser("review", help="Answer or manage a card at its current version")
     review.add_argument("id")
     review.add_argument("--version", required=True, type=int)
@@ -74,6 +89,7 @@ def arguments():
     review.add_argument("--answer", default="")
     review.add_argument("--note", default="")
     review.add_argument("--draft")
+    review.add_argument("--seen", help="Latest event ID from the thread you reviewed")
     review.add_argument("--minutes", type=int, default=60)
     for command in ("next", "claim", "complete"):
         cmd = subs.add_parser(command)
@@ -145,6 +161,18 @@ def execute(db, args):
         return store.state(db)
     if args.cmd == "get":
         return store.read(db, "cards", args.id)
+    if args.cmd == "thread":
+        return {
+            **store.thread_context(db, args.id),
+            "conversation": discussion.history(db, args.id),
+        }
+    if args.cmd == "ask":
+        row, _ = discussion.ask(db, args.id, args.request_id or uuid.uuid4().hex, args.text)
+        return row
+    if args.cmd == "questions":
+        return discussion.pending(db, args.owner)
+    if args.cmd == "reply":
+        return discussion.answer(db, args.id, args.owner, args.text)
     if args.cmd == "next":
         current = store.now()
         return [
@@ -227,6 +255,7 @@ def main():
             runner,
             remote,
             args.send_replies,
+            args.model,
         )
 
 

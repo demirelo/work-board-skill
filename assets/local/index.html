@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>Decision inbox · Work Board</title>
     <link rel="stylesheet" href="/board.css" />
+    <script src="/drafts.js" defer></script>
     <script src="/board.js" defer></script>
   </head>
   <body>
@@ -18,16 +19,13 @@
         <nav id="nav" aria-label="Views"></nav>
         <div class="rail-foot"><span class="dot"></span><span id="workspace">Local workspace</span></div>
       </aside>
+      <header class="top">
+        <div class="projects" role="group" aria-label="Filter by project" id="projects"></div>
+        <button class="shortcut-help" id="help" aria-label="Keyboard shortcuts">
+          <kbd aria-hidden="true">?</kbd><span class="help-label">Shortcuts</span>
+        </button>
+      </header>
       <main id="main" tabindex="-1">
-        <header class="top">
-          <div class="crumb">
-            <span class="mini-logo" aria-hidden="true">▥</span> Workspace <span aria-hidden="true">/</span>
-            <b id="breadcrumb">Decision inbox</b>
-          </div>
-          <button class="shortcut-help" id="help" aria-label="Keyboard shortcuts">
-            <span aria-hidden="true">⌨</span> Shortcuts
-          </button>
-        </header>
         <section class="page-head">
           <div>
             <h1 id="heading">Decision inbox</h1>
@@ -45,12 +43,6 @@
               placeholder="Search decisions"
               aria-label="Search decisions"
             /><kbd>/</kbd></label
-          >
-          <label
-            ><span class="sr">Project</span
-            ><select id="project" aria-label="Filter by project">
-              <option value="">All projects</option>
-            </select></label
           >
         </section>
         <div id="content" aria-busy="true"></div>

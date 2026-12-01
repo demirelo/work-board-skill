@@ -1,9 +1,13 @@
 {
   "boardUrl": "https://claude.ai/artifact/EXAMPLEboard123",
+  "currentSessionId": "local_dbowner",
   "needs": [
     {
       "id": "db-migration-window",
       "version": 4,
+      "sessionId": "local_dbowner",
+      "session": "Database release owner",
+      "project": "db",
       "status": "open",
       "question": "When should the orders-table migration run?",
       "context": "Migration locks orders for ~6 min (measured on a staging copy). Traffic is lowest Sun 02:00-04:00 UTC.",

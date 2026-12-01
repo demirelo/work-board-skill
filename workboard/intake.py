@@ -17,6 +17,9 @@ MAX_INPUT = 16 * 1024 * 1024
 def email_event(message):
     body = message.get_body(preferencelist=("plain",))
     content = body.get_content() if body else ""
+    references = re.findall(
+        r"<[^<>\s]+>", str(message.get("References") or message.get("In-Reply-To") or "")
+    )
     return dict(
         source="Email",
         eventId=str(
@@ -27,7 +30,7 @@ def email_event(message):
         body=str(content)[:24000],
         sender=str(message.get("From") or ""),
         destination=str(message.get("Reply-To") or message.get("From") or ""),
-        thread=str(message.get("Message-ID") or ""),
+        thread=references[0] if references else str(message.get("Message-ID") or ""),
     )
 
 
@@ -166,8 +169,8 @@ def text(data, field, limit=24000, required=False):
 
 
 def options(values):
-    if not isinstance(values, list) or not 1 <= len(values) <= 6:
-        raise ValueError("Use 1 to 6 options.")
+    if not isinstance(values, list) or len(values) > 6:
+        raise ValueError("Use up to six choices.")
     result = []
     for value in values:
         if isinstance(value, dict):
@@ -199,7 +202,7 @@ def classify(event):
         if decision
         else "No direct request detected.",
         question=event["title"],
-        options=["Approve draft"] if event.get("draft") else ["Take action"],
+        options=["Approve draft"] if event.get("draft") else [],
         draft="",
     )
 
@@ -250,6 +253,14 @@ def ingest(db, data, project, owner, runner=None, provider=None):
         )
     decision["options"] = options(decision["options"])
     card = dict(**event)
+    if data.get("blocks"):
+        card["blocks"] = text(data, "blocks", 1000)
+    if data.get("recommendFirst") is True and decision["options"]:
+        card["recommendFirst"] = True
+    if data.get("evidenceQuote"):
+        quote = text(data, "evidenceQuote", 1000)
+        if quote and quote in event["body"]:
+            card["evidenceQuote"] = quote
     card.update(
         decision,
         sessionId=owner,
@@ -262,9 +273,10 @@ def ingest(db, data, project, owner, runner=None, provider=None):
         card["replyProvider"] = provider
     with store.transaction(db):
         try:
-            store.write(db, "cards", key, card, 0)
+            created = store.write(db, "cards", key, card, 0)
         except store.Conflict:
             return key, False
+        store.index_thread(db, created)
     return key, True
 
 

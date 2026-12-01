@@ -103,8 +103,11 @@ a {
   min-height: 100vh;
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "rail projects" "rail main";
 }
 .rail {
+  grid-area: rail;
   display: flex;
   flex-direction: column;
   align-self: start;
@@ -226,15 +229,310 @@ nav {
   display: inline-block;
 }
 main {
+  grid-area: main;
   min-width: 0;
   padding: 0 clamp(20px, 3.25vw, 58px) 36px;
 }
 .top {
-  height: 64px;
+  grid-area: projects;
+  margin-inline: clamp(20px, 3.25vw, 58px);
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  min-height: 58px;
+  gap: 12px;
+  padding-block: 7px;
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.projects {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.scope-label {
+  margin-right: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.project-chip,
+.project-picker {
+  display: block;
+  border-color: transparent;
+  border-radius: 6px;
+  background: transparent;
+  padding: 6px 10px;
+  font-size: 13px;
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-chip[aria-pressed="true"],
+.picker-option[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--tint);
+  border-color: var(--line);
+}
+.project-picker {
+  border-color: var(--line);
+  flex-shrink: 0;
+}
+#project-search {
+  width: 100%;
+}
+#project-results {
+  max-height: min(45dvh, 340px);
+  overflow-y: auto;
+  margin-top: 10px;
+}
+.picker-option {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-color: transparent;
+}
+.picker-option small {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.thread-count {
+  display: inline-block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.request-picker {
+  position: relative;
+  margin-left: auto;
+  padding: 3px 7px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 12px;
+}
+.request-picker select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+}
+.request-picker:focus-within {
+  outline: 2px solid var(--accent);
+}
+.conversation summary {
+  font-weight: 600;
+}
+.conversation {
+  margin-top: 12px;
+}
+.evidence {
+  margin: 4px 0 12px;
+  padding: 4px 0 4px 14px;
+  border-left: 3px solid var(--line);
+}
+.evidence blockquote {
+  margin: 0 0 8px;
+  max-height: 14em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.evidence time,
+.choice-heading small,
+.native-send small,
+.discussion small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+}
+.impact {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.impact b {
+  color: var(--muted);
+  margin-right: 7px;
+}
+.choose,
+.discussion {
+  display: grid;
+  gap: 7px;
+  margin-top: 16px;
+}
+.choice-heading,
+.native-send,
+.chat-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.choice-heading {
+  justify-content: space-between;
+}
+.choice {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 9px 12px;
+  width: 100%;
+}
+.choice-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.choice-copy small {
+  color: var(--muted);
+  font-weight: 450;
+}
+.choice.preferred {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.choice:hover {
+  background: var(--tint);
+}
+.recommended {
+  font-size: 11px;
+  color: var(--ink);
+  font-weight: 600;
+  margin-left: auto;
+}
+.other-choice {
+  justify-self: start;
+  padding: 4px 9px;
+  color: var(--muted);
+}
+.other-choice small {
+  color: var(--muted);
+  font-weight: 450;
+}
+.native-send {
+  margin-top: 10px;
+}
+.discussion {
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.discussion h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.discussion ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.discussion li {
+  margin: 10px 0;
+}
+.discussion p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 3px 0;
+}
+.discussion li button,
+.discussion > .quiet {
+  justify-self: start;
+  padding: 3px 0;
+  text-decoration: underline;
+}
+.chat-reply {
+  padding-left: 10px;
+  margin-top: 6px;
+  border-left: 2px solid var(--line);
+}
+.chat-controls {
+  justify-content: flex-end;
+  margin: 3px 0;
+}
+.new-choices {
+  margin-top: 12px;
+}
+.new-choices summary {
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 550;
+}
+#choice-fields > div {
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+  margin-bottom: 12px;
+}
+.conversation {
+  padding: 8px 0;
+  border-block: 1px solid var(--faint);
+}
+.conversation summary {
+  cursor: pointer;
+}
+.conversation summary span,
+.conversation small {
+  color: var(--muted);
+  font-weight: 450;
+  font-size: 12px;
+}
+.conversation summary span {
+  margin-left: 8px;
+}
+.conversation ol {
+  margin: 12px 0 0 6px;
+  padding: 0 0 0 16px;
+  border-left: 1px solid var(--line);
+  list-style: none;
+}
+.conversation li {
+  position: relative;
+  padding-bottom: 12px;
+}
+.conversation li::before {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.conversation li div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+}
+.conversation li p,
+.context-change p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.conversation li button {
+  display: block;
+  padding: 2px 0;
+  text-decoration: underline;
+}
+.context-change {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--hot);
+  background: var(--hotbg);
+  padding: 12px;
+  border-radius: 6px;
+}
+.context-change p {
+  max-height: 12em;
+  overflow: auto;
+}
+.context-change button {
+  margin-top: 8px;
 }
 .crumb b {
   font-weight: 550;
@@ -460,7 +758,7 @@ kbd {
   flex-direction: column;
 }
 .detail-top {
-  justify-content: space-between;
+  justify-content: flex-start;
   font-size: 12px;
 }
 .badge {
@@ -730,6 +1028,9 @@ dialog .primary {
   }
 }
 @media (max-width: 1100px) {
+  .top {
+    margin-inline: 20px;
+  }
   .app {
     grid-template-columns: 170px minmax(0, 1fr);
   }
@@ -745,18 +1046,18 @@ dialog .primary {
 }
 @media (max-width: 820px) {
   .app {
-    display: block;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    grid-template-areas: "brand" "projects" "views" "main";
   }
   .rail {
-    height: auto;
-    position: static;
-    padding: 12px 16px 0;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
+    display: contents;
   }
   .brand {
+    grid-area: brand;
     font-size: 18px;
-    padding: 0;
+    padding: 10px 16px 4px;
+    background: var(--rail);
   }
   .logo {
     width: 25px;
@@ -766,11 +1067,13 @@ dialog .primary {
     display: none;
   }
   nav {
+    grid-area: views;
     display: flex;
     gap: 3px;
-    margin: 10px 0 0;
+    margin: 0;
     overflow: auto;
-    padding-bottom: 6px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line);
   }
   .nav-label {
     display: none;
@@ -786,7 +1089,9 @@ dialog .primary {
     width: 14px;
   }
   .top {
-    height: 43px;
+    min-height: 48px;
+    margin-inline: 0;
+    padding-inline: 14px;
   }
   .page-head {
     margin: 21px 0 16px;
@@ -796,6 +1101,40 @@ dialog .primary {
   }
 }
 @media (max-width: 680px) {
+  main.reading .page-head,
+  main.reading #controls {
+    display: none;
+  }
+  main.reading #content {
+    margin-top: 10px;
+  }
+  .scope-label {
+    display: none;
+  }
+  .projects {
+    flex: 1;
+  }
+  .project-chip,
+  .project-picker {
+    padding: 6px;
+    font-size: 12px;
+    min-height: 36px;
+  }
+  .project-chip:first-of-type {
+    flex-shrink: 0;
+  }
+  .top {
+    gap: 4px;
+  }
+  #help {
+    width: 34px;
+    height: 36px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+  #help .help-label {
+    display: none;
+  }
   main {
     padding: 0 14px 24px;
   }

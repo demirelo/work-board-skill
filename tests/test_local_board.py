@@ -4,6 +4,7 @@ import mailbox
 import os
 import tempfile
 import unittest
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import timedelta
@@ -12,7 +13,16 @@ from email.parser import BytesParser
 from pathlib import Path
 from unittest.mock import patch
 
-from workboard import connections, delivery, intake, server, store, triage, worker
+from workboard import (
+    connections,
+    delivery,
+    discussion,
+    intake,
+    server,
+    store,
+    triage,
+    worker,
+)
 
 
 class BoardTest(unittest.TestCase):
@@ -76,6 +86,163 @@ class BoardTest(unittest.TestCase):
         self.assertFalse({"handoff", "claimedBy", "replyProvider"} & card.keys())
         with self.assertRaises(ValueError):
             self.act(card, "send", draft="A reply")
+
+    def test_each_approval_names_the_latest_thread_event_and_one_request(self):
+        first = self.add("ask-a", provider="gmail")
+        second = self.add("ask-b", provider="gmail")
+        self.add("news", kind="fyi", provider="gmail")
+        with self.assertRaises(store.Conflict):
+            self.act(first, "send", draft="An outdated reply")
+        with self.assertRaises(store.Conflict):
+            self.act(second)
+        context = store.thread_context(self.db, first["id"])
+        self.assertEqual([c["eventId"] for c in context["events"]], ["ask-a", "ask-b", "news"])
+        fresh = store.read(self.db, "cards", first["id"])
+        with self.assertRaises(store.Conflict):
+            self.act(fresh, seen="ask-b", remember=True)
+        self.assertEqual(store.rules(self.db), [])
+        approved = self.act(fresh, seen="news")
+        self.assertEqual(approved["handoff"]["seenEventId"], "news")
+        self.assertEqual(approved["handoff"]["reviewedVersion"], context["version"])
+        other = store.read(self.db, "cards", second["id"])
+        self.assertEqual(other["status"], "open")
+        self.act(approved, "undo")
+        self.assertEqual(store.read(self.db, "cards", other["id"]), other)
+
+    def test_scope_and_replay_cannot_dirty_an_unrelated_review(self):
+        first = self.add("ask", source="Slack")
+        self.add("ask", source="Slack")  # replay
+        self.add("another-team", source="Slack", destination="another-team/channel")
+        self.add("another-project", source="Slack", project="Studio")
+        self.add("another-source", source="Email")
+        self.add("no-thread", source="Slack", thread="")
+        intake.ingest(
+            self.db,
+            {
+                "source": "Slack",
+                "eventId": "other-owner",
+                "title": "Review?",
+                "thread": "discussion",
+                "destination": first["destination"],
+            },
+            "Product",
+            "other",
+        )
+        self.assertEqual(store.thread_context(self.db, first["id"])["events"], [first])
+        self.assertEqual(self.act(first)["status"], "answered")
+
+    def test_old_board_threads_backfill_once_without_changing_versions(self):
+        with closing(store.connect(Path(self.directory.name) / "old.db")) as old:
+            old.execute(
+                "CREATE TABLE cards (id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)"
+            )
+            first = self.add("old-a")
+            second = self.add("old-b")
+            for card in (first, second):
+                store.write(old, "cards", card["id"], card, 0)
+            store.initialize(old)
+            board_id = store.settings(old)["boardId"]
+            store.initialize(old)
+            self.assertEqual(store.settings(old)["boardId"], board_id)
+            context = store.thread_context(old, first["id"])
+            self.assertEqual((context["version"], context["latestEventId"]), (1, "old-b"))
+            self.assertEqual(len(context["events"]), 2)
+
+    def test_email_references_group_imported_replies_without_subject_matching(self):
+        def source(message_id, headers=""):
+            return intake.email_event(
+                BytesParser(policy=policy.default).parsebytes(
+                    f"Message-ID: <{message_id}>\nSubject: Same title\n{headers}\nBody".encode()
+                )
+            )
+
+        self.assertEqual(source("reply", "References: <root> <parent>\n")["thread"], "<root>")
+        self.assertEqual(source("reply", "In-Reply-To: <root>\n")["thread"], "<root>")
+        self.assertEqual(source("independent")["thread"], "<independent>")
+
+    def test_chat_survives_restart_and_never_changes_an_approval(self):
+        card = self.add()
+        key = uuid.uuid4().hex
+        message, created = discussion.ask(self.db, card["id"], key, "What does this change?")
+        self.assertTrue(created)
+        retry, created = discussion.ask(self.db, card["id"], key, message["question"])
+        self.assertEqual(retry, message)
+        self.assertFalse(created)
+        with self.assertRaises(store.Conflict):
+            discussion.ask(self.db, card["id"], key, "A different question")
+        with self.assertRaises(store.Conflict):
+            discussion.answer(self.db, key, "another-owner", "A reply.")
+        with closing(store.connect(self.path)) as reopened:
+            self.assertEqual(discussion.pending(reopened, "owner"), [message])
+            answered = discussion.answer(reopened, key, "owner", "Only the launch note changes.")
+            self.assertEqual(
+                discussion.answer(reopened, key, "owner", answered["answer"]), answered
+            )
+            with self.assertRaises(store.Conflict):
+                discussion.answer(reopened, key, "owner", "Replace the earlier reply.")
+            self.assertEqual(discussion.pending(reopened, "owner"), [])
+        self.assertEqual(store.read(self.db, "cards", card["id"]), card)
+        self.assertEqual(store.rules(self.db), [])
+        self.assertFalse(store.ready(card, "owner", self.after))
+        self.assertEqual(
+            store.state(self.db)["cards"][0]["questions"][0]["answer"], answered["answer"]
+        )
+
+    def test_model_follow_up_gets_only_this_cards_conversation_and_draft(self):
+        card = self.add("ask", project="Alpha")
+        other = self.add("other", project="Beta")
+        for item, response in [(card, "Use the saved date."), (other, "Other project detail.")]:
+            msg, _ = discussion.ask(self.db, item["id"], uuid.uuid4().hex, "Which date?")
+            discussion.answer(self.db, msg["id"], "owner", response)
+        msg, _ = discussion.ask(
+            self.db,
+            card["id"],
+            uuid.uuid4().hex,
+            "Who checks it?",
+            "codex",
+            "Current edited draft.",
+        )
+        received = []
+
+        def respond(context):
+            received.append(context)
+            return {"answer": "Ask the release owner."}
+
+        with patch.object(triage, "model_chat", return_value=respond) as call:
+            discussion.answer_with_model(self.path, msg)
+        call.assert_called_once_with("codex", None)
+        self.assertEqual(received[0]["draft"], "Current edited draft.")
+        self.assertEqual(
+            received[0]["conversation"],
+            [{"question": "Which date?", "answer": "Use the saved date."}],
+        )
+        self.assertNotIn("Other project detail.", json.dumps(received))
+        self.assertEqual(store.read(self.db, "cards", card["id"]), card)
+        self.assertEqual(
+            discussion.history(self.db, card["id"])[-1]["answer"], "Ask the release owner."
+        )
+
+    def test_bad_model_reply_leaves_the_question_available_and_decision_open(self):
+        card = self.add()
+        msg, _ = discussion.ask(self.db, card["id"], uuid.uuid4().hex, "Can you clarify?", "claude")
+        with patch.object(triage, "model_chat", side_effect=ValueError("CLI unavailable")):
+            discussion.answer_with_model(self.path, msg)
+        failed = discussion.history(self.db, card["id"])[0]
+        self.assertEqual(failed["error"], "CLI unavailable")
+        self.assertIsNone(failed["answer"])
+        self.assertEqual(store.read(self.db, "cards", card["id"]), card)
+
+    def test_evidence_stays_verbatim_and_recommendation_is_explicit(self):
+        first = self.add(
+            "shown", blocks="A launch", recommendFirst=True, evidenceQuote="check this text."
+        )
+        second = self.add("unsupported", evidenceQuote="A fabricated quote")
+        self.assertEqual(
+            (first["blocks"], first["recommendFirst"], first["evidenceQuote"]),
+            ("A launch", True, "check this text."),
+        )
+        self.assertNotIn("evidenceQuote", second)
+        self.assertNotIn("recommendFirst", second)
 
     def test_draft_version_and_undo_before_delivery(self):
         card = self.add()

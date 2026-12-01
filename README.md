@@ -1,8 +1,8 @@
 # Work Board
 
-Work Board brings decisions from your apps and agents into one inbox. Open a source message, edit its proposed reply, and approve the next action. Jobs and pickup receipts show what happened after your decision.
+Work Board brings decisions from your apps and agents into a project inbox. Read the original request, see what it holds up, and choose an answer. When you need more information, choose **Other** to talk it through on the card.
 
-![The local decision inbox with a ranked queue and an editable launch note](docs/local-inbox.png)
+![The local decision inbox shows a checkout request, the release it holds up, and the consequence of each choice](docs/local-inbox.png)
 
 ## Try the local board
 
@@ -16,7 +16,9 @@ python3 -m workboard serve --demo
 
 Open [the local board](http://127.0.0.1:8765). The demo uses sample data in a temporary database. To keep your own decisions, run `python3 -m workboard serve`. Choose **New decision** to add the first card.
 
-- **Review** decisions by priority. Search by sender, source, project, or message text. Use **J** and **K** to move, **1–6** to choose, **S** to snooze, and **Z** to undo.
+- **Pick a project** at the top. Your inbox, jobs, and history keep that selection. An empty project inbox shows how many decisions are waiting elsewhere.
+- **Review** the source and the consequence of each choice. Requests from one thread share a row. Each request keeps its own answer. Use **J** and **K** to move, **1–6** to choose, **S** to snooze, and **Z** to undo.
+- **Ask a follow-up** through **Other**. Claude, Codex, or the card owner can reply. The conversation stays on the card. Only an explicit decision releases work to its owner.
 - **Connect** a Gmail search, a Slack channel, Google Calendar invitations, or GitHub notifications. A watched folder also accepts email, calendar, Slack event, and JSON files.
 - **Draft** with Claude Code or Codex through your signed-in CLI. The default rules engine sorts events on your machine. Select the model engine when you want model-generated drafts.
 - **Approve** a versioned handoff for its owner. With reply delivery enabled, **Send reply** sends the exact approved text to the original Gmail or Slack thread after a 30-second undo period.
@@ -30,15 +32,16 @@ The original live artifact works on claude.ai. Use its own database and pickup f
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/board-dark.png">
-  <img alt="A work board with two decision cards (one urgent, with a recommended option), a job waiting for the owner's merge OK, and an answered card waiting for Claude" src="docs/board-light.png" width="720">
+  <img alt="The artifact inbox with project filters, a decision queue, and choices for the selected request" src="docs/board-light.png" width="880">
 </picture>
 
-*Sample data. Top of the page: decisions first, then jobs by whom they wait for.*
+*The artifact and local screenshots use sample decisions.*
 
 ### What the artifact shows
 
 - **Needs you** — only decision cards you can answer, urgent first, recommended
   option marked. A job that waits on you links to its card instead.
+- **Other** opens the card conversation. The owning session replies through its active watcher or its next pickup. You can ask another question or confirm a choice.
 - **Answered, waiting for Claude** — your clicks Claude has not acted on yet.
 - **Blocked / Working / Waiting for others** — every job and who it waits for.
 - **Recent decisions, Recently done, Backlog** — collapsed by default.

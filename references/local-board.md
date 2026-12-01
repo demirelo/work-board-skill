@@ -2,6 +2,31 @@
 
 Run commands from the repository root. The server listens on the IPv4 loopback interface. It stores your board at `~/.work-board/board.sqlite3`. Set `WORK_BOARD_DB` for every participating process to select another board. You can also put `--db PATH` before each subcommand.
 
+## Review a decision
+
+Pick a project at the top. The board remembers your choice across views and reloads. On a large board, open **Find project**, type a name, and press Enter. Sources shows connections for the entire workspace.
+
+Read the source under the question. A producer can set `blocks`, include an exact `evidenceQuote` from `body`, and supply choices as `{label, detail}`. Set `recommendFirst: true` to recommend the first choice. An empty options array lets the user write an answer. **New decision → Add choices** provides the same controls in the browser.
+
+The inbox groups requests with the same explicit thread, project, source, and owner. Slack and GitHub also use the channel or repository. Each request keeps its own draft, decision, and receipt. Use the request selector to switch between them. **Thread activity** shows events in the order the board received them. The browser restores unfinished edits for this board on the same browser profile. **Save draft** writes the draft to SQLite.
+
+When a message arrives during review, read it and select **Mark read and continue**. The CLI command `python3 -m workboard thread CARD_ID` returns the same events, the current version, and the latest event ID. Pass both values to `review CARD_ID approve --version N --seen EVENT_ID --answer LABEL`. A stale review fails. The handoff records the version and the event ID that the user reviewed.
+
+### Ask a question on the card
+
+Choose **Other**. Ask Claude, Codex, or the card owner a question. A model receives the selected card, recent thread context, its draft, and recent replies on that card. It uses the signed-in CLI on this computer. The local rules engine can stay active for intake. **Prepare as my answer** copies a message to the decision editor, where you can change it and confirm it.
+
+A card owner can use any tool that reads and writes JSON to the CLI.
+
+```sh
+python3 -m workboard ask CARD_ID --text 'Which release does this affect?'
+python3 -m workboard questions --owner design-session
+python3 -m workboard reply QUESTION_ID --owner design-session --text 'The Thursday release.'
+python3 -m workboard thread CARD_ID
+```
+
+Use the question ID returned by `ask` or `questions`. A producer can pass a stable UUID with `ask --request-id UUID` when retrying. Replies appear on the card on the next refresh. A card can collect several replies before the user chooses an action.
+
 ## Intake
 
 Start with one source. Combine source options to feed a single board.
@@ -128,5 +153,5 @@ Only connect sources the user selected. See `references/local-board.md`.
   to create it. Include lastChange on every update. When the destination
   or requested action is unclear, ask the user on a new decision card.
 - Use one active owner per task. For an existing artifact URL, use the
-  ArtifactData workflow below. Local and artifact deployments have separate
+  ArtifactData workflow in `SKILL.md`. Local and artifact deployments have separate
   stores.

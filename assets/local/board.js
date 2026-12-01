@@ -29,7 +29,16 @@
   const views = new Set(["inbox", "snoozed", "reference", "history"]);
   const sourceMarks = { Slack: "#", GitHub: "⑂", Calendar: "▦", Email: "@", Manual: "✎" };
   const names = { now: "Now", today: "Today", later: "Later" };
-  const activeDrafts = new Map();
+  const activeDrafts = new ReviewDrafts();
+  const seenThreads = new Map();
+  const openChats = new Map(),
+    composers = new Map();
+  const compact = matchMedia("(max-width: 680px)");
+  let threads = new Map(),
+    projects = [],
+    projectCounts = new Map(),
+    workspaceId = "",
+    projectMarkup = "";
   let data,
     signature = "",
     view = "inbox",
@@ -58,6 +67,130 @@
   const button = (action, label, cls = "", attrs = "") =>
     `<button type="button" class="${cls}" data-action="${action}" ${attrs}>${label}</button>`;
   const current = () => data?.cards.find((c) => c.id === selection);
+  const projectOf = (item) => item.project || "Personal";
+  const inProject = (item) => !project || projectOf(item) === project;
+  const threadOf = (card) => threads.get(card.threadKey || card.id);
+  const latest = (card) => threadOf(card).at(-1);
+
+  function indexWorkspace() {
+    if (workspaceId !== data.settings.boardId) {
+      workspaceId = data.settings.boardId;
+      activeDrafts.open(workspaceId);
+      seenThreads.clear();
+      openChats.clear();
+      composers.clear();
+      const explicit = new URL(location.href).searchParams.get("project");
+      project = explicit || "";
+      if (explicit === null) {
+        try {
+          project = localStorage.getItem("workboard:project:" + workspaceId) || "";
+        } catch {}
+      }
+      const target = current();
+      if (target) followCard(target);
+    }
+    threads = new Map();
+    projectCounts = new Map();
+    for (const card of data.cards) {
+      const key = card.threadKey || card.id;
+      if (!threads.has(key)) threads.set(key, []);
+      threads.get(key).push(card);
+      if (card.view === "inbox")
+        projectCounts.set(projectOf(card), (projectCounts.get(projectOf(card)) || 0) + 1);
+    }
+    for (const group of threads.values()) group.sort((a, b) => a.sequence - b.sequence);
+    projects = [...new Set([...data.cards, ...data.jobs].map(projectOf))].sort((a, b) => a.localeCompare(b));
+  }
+
+  function rememberProject(value) {
+    project = value;
+    try {
+      localStorage.setItem("workboard:project:" + workspaceId, value);
+    } catch {}
+    const url = new URL(location.href);
+    url.searchParams.set("project", value);
+    history.replaceState(null, "", url);
+  }
+
+  function followCard(target) {
+    if (project && !inProject(target)) rememberProject(projectOf(target));
+    if (view !== target.view) {
+      view = target.view;
+      history.replaceState(null, "", "#" + view + "/" + encodeURIComponent(target.id));
+    }
+  }
+
+  function selectProject(value) {
+    rememberProject(value);
+    selection = "";
+    query = $("search").value = "";
+    mobileDetail = false;
+    history.replaceState(null, "", "#" + view);
+    render();
+    $("projects").querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  }
+
+  function projectBar() {
+    const overflow = projects.length > (compact.matches ? 2 : 4);
+    const visible = overflow
+      ? project
+        ? [project]
+        : []
+      : [...new Set([...projects, ...(project ? [project] : [])])];
+    const chip = (p) =>
+      button(
+        "project",
+        esc(p || "All projects"),
+        "project-chip",
+        `data-project="${esc(p)}" aria-pressed="${project === p}"`,
+      );
+    const html =
+      '<span class="scope-label">Project</span>' +
+      ["", ...visible].map(chip).join("") +
+      (overflow
+        ? button("pick-project", 'Find project <span aria-hidden="true">⌄</span>', "project-picker")
+        : "");
+    if (projectMarkup !== html) {
+      $("projects").innerHTML = html;
+      projectMarkup = html;
+    }
+  }
+
+  function projectPicker() {
+    dialog(
+      "Find a project",
+      '<label class="sr" for="project-search">Search projects</label><input type="search" class="field" id="project-search" placeholder="Search projects" autofocus><div id="project-results"></div>',
+    );
+    const input = $("project-search");
+    const filter = () => {
+      const matches = projects.filter((p) => p.toLowerCase().includes(input.value.toLowerCase()));
+      $("project-results").innerHTML =
+        matches
+          .map((p) =>
+            button(
+              "project",
+              `<span>${esc(p)}</span><small>${projectCounts.get(p) || 0} open</small>`,
+              "picker-option",
+              `data-project="${esc(p)}" aria-pressed="${p === project}"`,
+            ),
+          )
+          .join("") || '<p class="muted">No matching projects.</p>';
+    };
+    filter();
+    input.oninput = filter;
+    input.onkeydown = (e) => {
+      if (e.isComposing) return;
+      const first = $("project-results").querySelector("button");
+      if (e.key === "Enter" && first) {
+        e.preventDefault();
+        first.click();
+      }
+      if (e.key === "ArrowDown" && first) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+  }
   function empty(title, detail = "", actions = "") {
     return `<div class="empty"><div class="empty-symbol" aria-hidden="true">✓</div><h2>${esc(title)}</h2><p>${esc(detail)}</p>${actions}</div>`;
   }
@@ -105,6 +238,7 @@
       const next = await response.json();
       snapshotTag = response.headers.get("ETag") || "";
       const stamp = JSON.stringify([
+        next.settings.boardId,
         next.cards,
         next.jobs,
         next.rules,
@@ -116,6 +250,7 @@
       data = next;
       if (force || signature !== stamp || offline) {
         signature = stamp;
+        indexWorkspace();
         const focus = document.activeElement,
           id = focus?.id,
           start = focus?.selectionStart,
@@ -143,30 +278,41 @@
     view = next;
     selection = id;
     query = "";
-    project = "";
+    const target = id && data?.cards.find((c) => c.id === id);
+    if (target && project && !inProject(target)) rememberProject(projectOf(target));
     $("search").value = "";
     mobileDetail = !!id;
     location.hash = next + (id ? "/" + encodeURIComponent(id) : "");
     render();
   }
   function fromHash() {
-    const [name, id] = location.hash.slice(1).split("/");
-    if (Object.hasOwn(titles, name) && (view !== name || (id && selection !== id))) {
+    const [name, raw] = location.hash.slice(1).split("/");
+    let id = "";
+    try {
+      id = decodeURIComponent(raw || "");
+    } catch {}
+    if (Object.hasOwn(titles, name) && (view !== name || (id ? selection !== id : mobileDetail))) {
       view = name;
       selection = id || "";
       mobileDetail = !!id;
       query = "";
-      project = "";
       $("search").value = "";
     }
-    if (data) render();
+    if (data) {
+      const linkedProject = new URL(location.href).searchParams.get("project");
+      if (linkedProject !== null && linkedProject !== project) rememberProject(linkedProject);
+      const target = id && data.cards.find((c) => c.id === id);
+      if (target) followCard(target);
+      render();
+    }
   }
   function navItem(name, glyph, label, count) {
     return `<button class="nav-item ${view === name ? "active" : ""}" data-view="${name}" ${view === name ? 'aria-current="page"' : ""}><span class="glyph" aria-hidden="true">${glyph}</span>${label}${count ? `<span class="count">${count}</span>` : ""}</button>`;
   }
   function render() {
     if (!data) return;
-    const count = (name) => data.cards.filter((c) => c.view === name).length;
+    const count = (name) => data.cards.filter((c) => c.view === name && inProject(c)).length;
+    projectBar();
     $("nav").innerHTML =
       '<p class="nav-label">Workspace</p>' +
       navItem("inbox", "▤", "Decision inbox", count("inbox")) +
@@ -178,10 +324,10 @@
       navItem("sources", "⌁", "Sources") +
       navItem("preferences", "☷", "Preferences");
     $("workspace").textContent = data.mode === "demo" ? "Demo workspace" : "Local workspace";
-    $("heading").textContent = $("breadcrumb").textContent = titles[view];
+    $("heading").textContent = titles[view];
     document.title = titles[view] + " · Work Board";
     $("summary").textContent = {
-      inbox: `${count("inbox")} open ${count("inbox") === 1 ? "decision" : "decisions"} · ${data.cards.filter((c) => c.view === "inbox" && c.draft).length} with drafts`,
+      inbox: `${count("inbox")} open ${count("inbox") === 1 ? "decision" : "decisions"} · ${data.cards.filter((c) => c.view === "inbox" && inProject(c) && (c.draft || activeDrafts.get(c.id)?.draft)).length} with drafts`,
       snoozed: "Decisions return to the inbox when their timer ends.",
       reference: "Updates sorted as information or noise. Move any item into the inbox.",
       history: "Recorded decisions, agent pickups, and outcomes.",
@@ -190,22 +336,16 @@
       jobs: "Track work in progress and see what each job needs.",
     }[view];
     $("controls").hidden = !views.has(view);
-    const projects = [...new Set(data.cards.map((c) => c.project))].sort();
-    if (!projects.includes(project)) project = "";
-    $("project").innerHTML =
-      '<option value="">All projects</option>' +
-      projects
-        .map((p) => `<option value="${esc(p)}" ${p === project ? "selected" : ""}>${esc(p)}</option>`)
-        .join("");
     $("content").setAttribute("aria-busy", "false");
     if (!views.has(view)) {
+      $("main").classList.remove("reading");
       $("content").innerHTML = { jobs: jobsPanel, preferences: prefPanel, sources: sourcePanel }[view]();
       return;
     }
     list = data.cards.filter(
       (c) =>
         c.view === view &&
-        (!project || c.project === project) &&
+        inProject(c) &&
         [c.question, c.title, c.body, c.source, c.project, c.sender, c.draft, c.answer, c.outcome]
           .join(" ")
           .toLowerCase()
@@ -213,41 +353,62 @@
     );
     if (view === "history") list.sort((a, b) => b.answeredAt.localeCompare(a.answeredAt));
     if (view === "snoozed") list.sort((a, b) => a.snoozedUntil.localeCompare(b.snoozedUntil));
+    $("main").classList.toggle("reading", Boolean(mobileDetail && list.length));
     if (!list.some((c) => c.id === selection)) {
       selection = list[0]?.id || "";
       if (location.hash.includes("/"))
         history.replaceState(null, "", "#" + view + (selection ? "/" + encodeURIComponent(selection) : ""));
     }
     if (!list.length) {
-      const filtered = query || project;
+      const others = project ? data.cards.filter((c) => c.view === view && !inProject(c)).length : 0;
       const messages = {
         inbox: ["Your inbox is clear", "New decisions from your sources will appear here."],
         snoozed: ["Nothing snoozed", "Snooze an inbox decision to bring it back later."],
         reference: ["No reference items", "Informational updates appear here after intake."],
         history: ["No decisions yet", "Review an inbox item to see its outcome here."],
       };
-      const [title, desc] = filtered ? ["No matches", "Try a different search or project."] : messages[view];
-      const action = filtered
+      const [title, desc] = query
+        ? ["No matches", "Try a different search."]
+        : project
+          ? [
+              view === "inbox"
+                ? `Inbox clear for ${project}`
+                : `No ${titles[view].toLowerCase()} items for ${project}`,
+              others ? `${others} ${others === 1 ? "item" : "items"} in other projects.` : messages[view][1],
+            ]
+          : messages[view];
+      const action = query
         ? button("clear", "Clear filters")
-        : view === "inbox"
-          ? button("sources", "Set up sources")
-          : "";
+        : project
+          ? button("project", "Show all projects", "", 'data-project=""')
+          : view === "inbox"
+            ? button("sources", "Set up sources")
+            : "";
       $("content").innerHTML = `<div class="panel">${empty(title, desc, action)}</div>`;
       return;
     }
     let previous = "",
       rows = "";
-    for (const c of list) {
+    const groups = new Map();
+    for (const card of list) {
+      const key = view === "inbox" ? card.threadKey || card.id : card.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(card);
+    }
+    for (const group of groups.values()) {
+      const c = group[0];
+      const selected = group.some((item) => item.id === selection);
+      const n = group.length;
       if (view === "inbox" && previous !== c.priority) {
         rows += `<div class="grouphead"><span class="pip ${esc(c.priority)}"></span>${esc(names[c.priority])}</div>`;
         previous = c.priority;
       }
-      rows += `<button class="queue-item ${selection === c.id ? "selected" : ""}" data-id="${esc(c.id)}" aria-pressed="${selection === c.id}">
+      rows += `<button class="queue-item ${selected ? "selected" : ""}" data-id="${esc(selected ? selection : c.id)}" aria-pressed="${selected}">
         <span class="row-meta">${mark(c.source)}${esc(c.source)} <span aria-hidden="true">·</span> ${esc(c.project)}</span>
-        <strong>${esc(c.question)}</strong><span class="queue-note">${esc(view === "history" ? status(c) : c.sender || c.title)}</span></button>`;
+        <strong>${esc(c.question)}</strong><span class="queue-note">${esc(view === "history" ? status(c) : c.sender || c.title)}</span>${n > 1 ? `<span class="thread-count">${n} open requests</span>` : ""}${group.some((item) => activeDrafts.has(item.id)) ? '<span class="thread-count">Draft in progress</span>' : ""}</button>`;
     }
     $("content").innerHTML =
-      `<div class="board ${mobileDetail ? "open" : ""}"><section class="queue" aria-label="Decision list"><div class="queue-head"><b>${view === "inbox" ? "Review queue" : titles[view]}</b><span>${list.length} ${list.length === 1 ? "item" : "items"}</span></div>${rows}</section><article class="detail" aria-label="Selected decision">${detail(current())}</article></div>`;
+      `<div class="board ${mobileDetail ? "open" : ""}"><section class="queue" aria-label="Decision list"><div class="queue-head"><b>${view === "inbox" ? "Review queue" : titles[view]}</b><span>${groups.size} ${view === "inbox" ? (groups.size === 1 ? "thread" : "threads") : groups.size === 1 ? "item" : "items"}</span></div>${rows}</section><article class="detail" aria-label="Selected decision">${detail(current())}</article></div>`;
   }
   function status(c) {
     if (c.decision === "dismiss") return "Dismissed";
@@ -260,58 +421,182 @@
     if (Date.now() < Date.parse(c.undoUntil)) return "Approved · undo available";
     return "Waiting for " + c.sessionId;
   }
+
+  function contextSeen(c) {
+    const group = c.threadKey || c.id;
+    if (!seenThreads.has(group)) seenThreads.set(group, latest(c).sequence);
+    return activeDrafts.get(c.id)?.seen ?? seenThreads.get(group);
+  }
+
+  function newEdit(c) {
+    return { version: c.version, seen: contextSeen(c), baseDraft: c.draft || "" };
+  }
+
+  function threadPanel(c, seen, openReview) {
+    const events = threadOf(c);
+    if (events.length < 2) return { menu: "", notice: "", activity: "" };
+    const asks = events.filter((x) => x.view === "inbox");
+    const unseen = openReview ? events.filter((x) => x.sequence > seen) : [];
+    const menu =
+      openReview && asks.length > 1
+        ? `<label class="request-picker"><span aria-hidden="true">Request ${asks.findIndex((x) => x.id === c.id) + 1} of ${asks.length} ⌄</span><select id="request" aria-label="Open request">${asks.map((x, i) => `<option value="${esc(x.id)}" ${x.id === c.id ? "selected" : ""}>${i + 1} of ${asks.length} · ${esc(x.question)}</option>`).join("")}</select></label>`
+        : "";
+    const notice = unseen.length
+      ? `<section class="context-change" aria-label="New thread messages"><strong>${unseen.length} new ${unseen.length === 1 ? "message" : "messages"} since you started</strong>${unseen.map((x) => `<p><b>${esc(x.sender || x.source)}</b> · ${esc(x.body || x.title)}</p>`).join("")}${button("read-thread", "Mark read and continue")}</section>`
+      : "";
+    const entries = [...events]
+      .reverse()
+      .map(
+        (x) =>
+          `<li><div><b>${esc(x.sender || x.source)}</b><small>${esc(new Date(x.askedAt).toLocaleString())}</small></div><p>${esc(x.body || x.title)}</p>${x.view === "history" ? `<small>${esc(status(x))} · ${esc(x.answer)}</small>` : ""}${x.id !== c.id && x.kind === "decision" ? button("open-card", x.view === "history" ? "View decision" : "View request", "quiet", `data-card="${esc(x.id)}"`) : ""}</li>`,
+      )
+      .join("");
+    return {
+      menu,
+      notice,
+      activity: `<details class="conversation"><summary>Thread activity <span>${events.length} items</span></summary><ol>${entries}</ol></details>`,
+    };
+  }
+
+  function sourceEvidence(c) {
+    const body = c.body || c.title;
+    const quote = c.evidenceQuote && body.includes(c.evidenceQuote) ? c.evidenceQuote : body;
+    const added = new Date(c.askedAt);
+    const time = Number.isNaN(added.valueOf())
+      ? ""
+      : `<time datetime="${esc(c.askedAt)}">Added ${esc(added.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</time>`;
+    return `<div class="evidence"><blockquote>${esc(quote)}</blockquote><div class="source-head">${mark(c.source)}${esc(c.sender || c.source)} ${time} ${link(c.link, "Open source")}</div>${body !== quote ? `<details class="details"><summary>Full message</summary><p class="source-body">${esc(body)}</p></details>` : ""}</div>`;
+  }
+
+  function choiceButtons(c, stale) {
+    return c.options
+      .map((choice, i) => {
+        const label = typeof choice === "string" ? choice : choice.label;
+        const detail = choice.detail || "";
+        const recommended = c.recommendFirst && i === 0;
+        const hint = [recommended ? "Recommended" : "", detail].filter(Boolean).join(". ");
+        const body = `<kbd aria-hidden="true">${i + 1}</kbd><span class="choice-copy"><strong>${esc(label)}</strong>${detail ? `<small>${esc(detail)}</small>` : ""}</span>${recommended ? '<span class="recommended">Recommended</span>' : ""}`;
+        return button(
+          "approve",
+          body,
+          "choice" + (recommended || c.options.length === 1 ? " preferred" : ""),
+          `data-index="${i}" aria-label="${esc(label)}" aria-description="${esc(hint)}" ${stale ? "disabled" : ""}`,
+        );
+      })
+      .join("");
+  }
+
+  const responderName = (engine) => ({ claude: "Claude", codex: "Codex", owner: "card owner" })[engine];
+  function composer(c) {
+    if (!composers.has(c.id)) {
+      const engines = data.sources.chatEngines || [];
+      const engine = engines.includes(data.sources.engine) ? data.sources.engine : engines[0] || "owner";
+      composers.set(c.id, { text: "", engine, requestId: crypto.randomUUID(), sending: false });
+    }
+    return composers.get(c.id);
+  }
+
+  function conversation(c, reviewable) {
+    const messages = c.questions || [];
+    const open = openChats.get(c.id) ?? Boolean(messages.length);
+    if (!open) return "";
+    const draft = composer(c);
+    const messagesHtml = messages
+      .map((q) => {
+        const author = q.engine === "owner" ? c.session || c.sessionId : responderName(q.engine);
+        const delayed = q.engine !== "owner" && Date.now() - Date.parse(q.askedAt) > 150000;
+        const reply =
+          q.answer ||
+          q.error ||
+          (delayed ? "The reply did not finish. You can ask again." : "Waiting for " + author + "…");
+        return `<li><b>You</b><p>${esc(q.question)}</p>${reviewable ? button("prepare-answer", "Prepare as my answer", "quiet", `data-question="${esc(q.id)}"`) : ""}
+        <div class="chat-reply"><b>${esc(author)}</b><p>${esc(reply)}</p></div></li>`;
+      })
+      .join("");
+    return `<section class="discussion" aria-label="Card conversation"><div class="choice-heading"><h3>Card conversation</h3>${button("close-chat", "Close", "quiet")}</div>
+      ${messagesHtml ? `<ol>${messagesHtml}</ol>` : ""}${
+        reviewable
+          ? `<form id="ask-form"><label for="question">Ask a follow-up</label>
+        <textarea id="question" required maxlength="2000" placeholder="What would change if…?">${esc(draft.text)}</textarea>
+        <div class="chat-controls"><select id="responder" aria-label="Question responder">${[...(data.sources.chatEngines || []), "owner"].map((engine) => `<option value="${engine}" ${engine === draft.engine ? "selected" : ""}>${engine === "owner" ? "Owner · " + esc(c.session || c.sessionId) : responderName(engine)}</option>`).join("")}</select>
+        <button id="ask-question" class="primary" type="submit" ${draft.sending ? "disabled" : ""}>Ask ${esc(responderName(draft.engine))}</button></div>
+        <small>The responder sees this card, its thread, and the draft shown here.</small></form>${button("note", "Write my own answer", "quiet")}`
+          : ""
+      }</section>`;
+  }
+
+  async function askQuestion() {
+    const c = current(),
+      draft = composer(c);
+    if (draft.sending || !draft.text.trim()) return;
+    draft.sending = true;
+    const sentId = draft.requestId;
+    $("ask-question").disabled = true;
+    try {
+      await api("/api/ask", {
+        id: c.id,
+        requestId: draft.requestId,
+        engine: draft.engine,
+        question: draft.text,
+        draft: activeDrafts.get(c.id)?.draft ?? c.draft ?? "",
+      });
+      if (draft.requestId === sentId) {
+        draft.text = "";
+        draft.requestId = crypto.randomUUID();
+      }
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      draft.sending = false;
+      await refresh(true);
+      if (selection === c.id) $("question")?.focus({ preventScroll: true });
+    }
+  }
   function detail(c) {
     const open = c.status === "open",
       reviewable = open && view === "inbox",
       working = activeDrafts.get(c.id);
     const draft = working?.draft ?? c.draft ?? "",
       note = working?.note ?? "";
-    const stale = working && working.version !== c.version;
+    const seen = reviewable ? contextSeen(c) : latest(c).sequence;
+    const newMessages = reviewable && latest(c).sequence > seen;
+    const editConflict =
+      working && working.version !== c.version && (!newMessages || working.baseDraft !== (c.draft || ""));
+    const stale = editConflict || newMessages;
+    const thread = threadPanel(c, seen, reviewable);
     const sendable =
       reviewable && data.sources.replies && c.replyProvider && c.sessionId === data.sources.owner;
     const sendAction = sendable
       ? button("send", "Send reply", "primary", !draft.trim() || note.trim() || stale ? "disabled" : "")
       : "";
-    const options = reviewable
-      ? c.options
-          .map((o, i) =>
-            button(
-              "approve",
-              esc(typeof o === "string" ? o : o.label),
-              i === 0 && !sendable ? "primary" : "",
-              `data-index="${i}" ${stale ? "disabled" : ""}`,
-            ),
-          )
-          .join(" ")
-      : "";
     const decision =
       view === "history"
         ? `<div class="draft-box"><div class="eyebrow">${esc(status(c))}</div><p class="text-block">${esc(c.answer)}</p>${c.deliveryError && !c.pickedUp ? `<p>Check the provider before retrying. ${esc(c.deliveryError)}</p>` : ""}${c.handoff?.draft ? `<p class="text-block">${esc(c.handoff.draft)}</p>` : ""}${c.note ? `<p class="text-block">${esc(c.note)}</p>` : ""}${c.outcome && c.outcome !== c.answer ? `<p>${esc(c.outcome)}</p>` : ""}</div>`
         : "";
-    return `<div class="detail-top">${button("back", "← List", "back")}<span class="badge ${esc(c.priority)}"><span class="pip ${esc(c.priority)}"></span>${esc(names[c.priority])} priority</span><span class="muted">${esc(c.project)}</span></div>
-      <h2>${esc(c.question)}</h2><p class="reason">${esc(c.reason)}</p>
-      <div class="source-box"><div class="source-head">${mark(c.source)}${esc(c.sender || c.source)}${link(c.link, "Open source")}</div><p class="source-body">${esc(c.body || c.title)}</p></div>
+    return `<div class="detail-top">${button("back", "← List", "back")}<span class="badge ${esc(c.priority)}"><span class="pip ${esc(c.priority)}"></span>${esc(names[c.priority])}</span><span class="muted">${esc(c.project)}</span>${thread.menu}</div>
+      <h2>${esc(c.question)}</h2>
+      ${sourceEvidence(c)}
+      ${c.blocks ? `<p class="impact"><b>Holds up</b> ${esc(c.blocks)}</p>` : c.reason && c.reason !== "The source asks for a decision." ? `<p class="reason">${esc(c.reason)}</p>` : ""}
+      ${thread.notice}
       ${reviewable && (c.draft || working?.draft !== undefined) ? `<div class="draft-box"><label class="draft-title" for="draft">Draft reply</label>${c.destination ? `<div class="muted">To ${esc(c.destination)}</div>` : ""}<textarea id="draft" maxlength="24000" aria-label="Draft reply">${esc(draft)}</textarea><label class="details"><input type="checkbox" id="remember" ${working?.remember ? "checked" : ""}> Use this draft as a writing example for ${esc(c.project)} · ${esc(c.source)}</label></div>` : ""}
       ${reviewable && (working?.note !== undefined || (!c.draft && !c.options.length)) ? `<label class="draft-box">Note or other answer<textarea id="note" maxlength="24000">${esc(note)}</textarea></label>` : ""}
-      ${stale ? `<div class="panel"><p>This item changed while you edited it. Check the current source before using your edits.</p>${button("rebase", "Use my edits")} ${button("discard", "Discard edits")}</div>` : ""}
-      ${c.thread || c.destination ? '<details class="details"><summary>Handoff details</summary><p>Owner · ' + esc(c.sessionId) + "</p><p>Destination · " + esc(c.destination || c.source) + "</p><p>Thread · " + esc(c.thread || c.eventId) + "</p></details>" : ""}
+      ${editConflict ? `<div class="context-change"><strong>The saved decision changed.</strong><p>Current board draft</p><p class="text-block">${esc(c.draft || "No draft")}</p>${button("rebase", "Use my edits", "", newMessages ? "disabled" : "")} ${button("discard", "Discard edits")}</div>` : ""}
       ${decision}
       ${c.canReconcile ? button("reconcile", "Resolve delivery", "primary") : ""}
       ${c.newReview ? `<p><a href="#${esc(data.cards.find((x) => x.id === c.newReview)?.view || "inbox")}/${esc(c.newReview)}">Open fresh review</a></p>` : ""}
       ${
         reviewable
-          ? `<div class="card-actions">${sendAction}${options}${button("other", "Use my answer", "", (stale ? "disabled " : "") + (note.trim() ? "" : "hidden"))}${button("dismiss", "Dismiss", "quiet")}</div>
-        ${
-          c.options.some((o) => o.detail)
-            ? `<div class="details">${c.options
-                .filter((o) => o.detail)
-                .map((o) => `<p><b>${esc(o.label)}</b> · ${esc(o.detail)}</p>`)
-                .join("")}</div>`
-            : ""
-        }
-        <div class="card-foot"><span>${button("snooze", "◷ Snooze 1h", "quiet")} ${button("note", "Add note", "quiet")} ${data.sources.engine !== "rules" ? button("suggest", "Draft with " + (data.sources.engine === "claude" ? "Claude" : "Codex"), "quiet", stale ? "disabled" : "") : ""} ${!c.draft && working?.draft === undefined ? button("edit", "Add draft", "quiet") : ""}${button("save", "Save draft", "quiet", (stale ? "disabled " : "") + (draft.trim() && draft !== c.draft ? "" : "hidden"))}</span><span id="edit-state">${activeDrafts.has(c.id) ? "Editing" : "Owner · " + esc(c.session)}</span></div>`
+          ? `<div class="choose"><div class="choice-heading"><strong>${c.options.length > 1 ? "Choose an answer" : "Your answer"}</strong><small>For ${esc(c.session || c.sessionId)}</small></div>
+            ${choiceButtons(c, stale)}${button("other", "Use my answer", "primary", (stale ? "disabled " : "") + (note.trim() ? "" : "hidden"))}${button("open-chat", "Other… <small>Ask a question</small>", "other-choice", 'aria-label="Other" aria-description="Ask a question about this decision"')}</div>
+        ${conversation(c, true)}
+        ${sendable ? `<div class="native-send">${sendAction}<small>To ${esc(c.destination)} · 30 seconds to undo</small></div>` : ""}
+        <div class="card-foot"><span>${button("snooze", "◷ Snooze 1h", "quiet", stale && working ? "disabled" : "")} ${button("dismiss", "Dismiss", "quiet")} ${button("note", "Add note", "quiet")} ${data.sources.engine !== "rules" ? button("suggest", "Draft with " + (data.sources.engine === "claude" ? "Claude" : "Codex"), "quiet", stale ? "disabled" : "") : ""} ${!c.draft && working?.draft === undefined ? button("edit", "Add draft", "quiet") : ""}${button("save", "Save draft", "quiet", (stale ? "disabled " : "") + (draft.trim() && draft !== c.draft ? "" : "hidden"))}</span><span id="edit-state">${working ? (activeDrafts.restored.has(c.id) ? "Restored from this browser" : draftStatus()) : ""}</span>${!editConflict ? button("discard", "Discard edits", "quiet", working ? "" : "hidden") : ""}</div>`
           : ""
       }
+      ${!reviewable && c.questions?.length && openChats.get(c.id) === false ? button("open-chat", "Show conversation") : ""}
+      ${reviewable ? "" : conversation(c, false)}
+      ${thread.activity}
+      ${c.thread || c.destination ? '<details class="details"><summary>Handoff details</summary><p>Owner · ' + esc(c.sessionId) + "</p><p>Destination · " + esc(c.destination || c.source) + "</p><p>Thread · " + esc(c.thread || c.eventId) + "</p></details>" : ""}
       ${view === "reference" || view === "snoozed" ? `<div class="card-actions">${button("review", view === "snoozed" ? "Return to inbox" : "Move to inbox", "primary")}</div>` : ""}
       ${view === "snoozed" ? `<p class="hint">Returns ${esc(new Date(c.snoozedUntil).toLocaleString())}</p>` : ""}
       ${view === "history" && Date.parse(c.undoUntil) > Date.now() ? `<div class="card-actions">${button("undo", "Undo decision")}</div>` : ""}
@@ -330,21 +615,21 @@
       done: "Done",
     };
     const bins = new Map();
-    for (const j of data.jobs) {
+    for (const j of data.jobs.filter(inProject)) {
       const stale =
         Date.now() - Date.parse(j.updatedAt) > 7 * 86400000 && !["done", "backlog"].includes(j.stage);
       const group = stale ? "Stale" : groups[j.stage] || "Waiting for others";
       if (!bins.has(group)) bins.set(group, []);
       bins.get(group).push(j);
     }
-    const heart = data.settings.heartbeat ? JSON.parse(data.settings.heartbeat) : null;
+    const heart = !project && data.settings.heartbeat ? JSON.parse(data.settings.heartbeat) : null;
     let html = heart
       ? `<div class="panel"><p>Last pickup · ${esc(heart.owner)} · ${esc(new Date(heart.checkedAt).toLocaleString())}</p><p class="muted">${esc(heart.note)}</p></div>`
       : "";
-    if (!data.jobs.length)
+    if (!bins.size)
       return (
         html +
-        `<div class="panel">${empty("No jobs yet", "Agents can post job updates with the workboard job command.", button("sources", "View setup"))}</div>`
+        `<div class="panel">${project ? empty("No jobs for " + project, "", button("project", "Show all projects", "", 'data-project=""')) : empty("No jobs yet", "Agents can post job updates with the workboard job command.", button("sources", "View setup"))}</div>`
       );
     for (const group of [
       "Blocked",
@@ -358,18 +643,20 @@
       if (!bins.has(group)) continue;
       html += `<section class="panel"><h2>${group}</h2>${bins
         .get(group)
-        .map(
-          (j) =>
-            `<div class="list-row"><div><div class="eyebrow">${esc(j.project || "Personal")} · ${esc(j.stage)}</div><h3>${esc(j.title)}</h3><p>${esc(j.lastChange)}</p><p class="muted">Next · ${esc(j.nextAction || "Unspecified")}</p>${j.waitingOn ? `<p class="muted">Waiting on ${esc(j.waitingOn)}</p>` : ""}${link(j.link, "Open source")}</div></div>`,
-        )
+        .map((j) => {
+          const id = /\bcard ([\w.~-]+)/.exec(j.waitingOn || "")?.[1];
+          const ask = id && data.cards.find((c) => c.id === id && projectOf(c) === projectOf(j));
+          return `<div class="list-row"><div><div class="eyebrow">${esc(projectOf(j))} · ${esc(j.stage)}</div><h3>${esc(j.title)}</h3><p>${esc(j.lastChange)}</p><p class="muted">Next · ${esc(j.nextAction || "Unspecified")}</p>${j.waitingOn ? `<p class="muted">Waiting on ${esc(ask ? ask.question : j.waitingOn)}</p>` : ""}${ask ? button("open-card", "Open decision", "", `data-card="${esc(ask.id)}"`) : ""} ${link(j.link, "Open source")}</div></div>`;
+        })
         .join("")}</section>`;
     }
     return html;
   }
   function prefPanel() {
-    if (!data.rules.length)
+    const rules = data.rules.filter((rule) => !project || rule.scope[0] === project);
+    if (!rules.length)
       return `<div class="panel">${empty("No preferences yet", "Approve or dismiss an item to start a preference for that source and project.")}</div>`;
-    return `<section class="panel"><h2>Learned order</h2><p class="muted">Each approval adds one point. Each dismissal removes one. The limit is three points in either direction.</p>${data.rules.map((r, i) => `<div class="list-row"><div><h3>${esc(r.scope.join(" · "))}</h3><p class="muted">${r.approvals} approved · ${r.dismissals} dismissed · ${r.weight > 0 ? "+" : ""}${r.weight} points</p>${r.examples?.length ? `<details class="details"><summary>Writing examples (${r.examples.length})</summary>${r.examples.map((x) => `<p class="text-block">${esc(x)}</p>`).join("")}</details>` : ""}</div>${button("forget", "Forget", "", `data-index="${i}"`)}</div>`).join("")}</section>`;
+    return `<section class="panel"><h2>Learned order</h2><p class="muted">Each approval adds one point. Each dismissal removes one. The limit is three points in either direction.</p>${rules.map((r) => `<div class="list-row"><div><h3>${esc(r.scope.join(" · "))}</h3><p class="muted">${r.approvals} approved · ${r.dismissals} dismissed · ${r.weight > 0 ? "+" : ""}${r.weight} points</p>${r.examples?.length ? `<details class="details"><summary>Writing examples (${r.examples.length})</summary>${r.examples.map((x) => `<p class="text-block">${esc(x)}</p>`).join("")}</details>` : ""}</div>${button("forget", "Forget", "", `data-index="${data.rules.indexOf(r)}"`)}</div>`).join("")}</section>`;
   }
   function sourcePanel() {
     const sources = data.sources,
@@ -402,7 +689,7 @@
   function editor(field) {
     const c = current();
     if (!c || view !== "inbox") return;
-    const edit = activeDrafts.get(c.id) || { version: c.version };
+    const edit = activeDrafts.get(c.id) || newEdit(c);
     edit[field] ??= field === "draft" ? c.draft || "" : "";
     activeDrafts.set(c.id, edit);
     render();
@@ -412,12 +699,15 @@
     const c = explicit || current();
     if (!c || busy) return;
     const edit = activeDrafts.get(c.id);
-    if (edit && edit.version !== c.version && ["approve", "draft", "send"].includes(action)) {
-      toast("Review the changed item first.");
-      return;
+    if (["approve", "draft", "send"].includes(action) || (action === "snooze" && edit)) {
+      if (contextSeen(c) !== latest(c).sequence || (edit && edit.version !== c.version)) {
+        toast("Review the changed item first.");
+        return;
+      }
     }
     const payload = { id: c.id, version: c.version, action };
     if (action === "approve" || action === "send") {
+      payload.seen = latest(c).eventId;
       const option = c.options[index];
       payload.answer =
         action === "send"
@@ -463,7 +753,11 @@
           }[action],
         );
       }
-      activeDrafts.delete(c.id);
+      if (edit && (action === "snooze" || action === "draft") && (edit.note || edit.remember)) {
+        activeDrafts.set(c.id, { ...edit, version: r.version, baseDraft: r.draft || "" });
+      } else {
+        activeDrafts.delete(c.id);
+      }
       await refresh(true);
       if (action === "undo") setView("inbox", c.id);
     } catch (e) {
@@ -497,7 +791,7 @@
       submit.disabled = true;
       const hint = form.querySelector('[role="status"]');
       hint.textContent = "Drafting…";
-      const edit = activeDrafts.get(c.id) || { version: c.version };
+      const edit = activeDrafts.get(c.id) || newEdit(c);
       try {
         const r = await api("/api/suggest", {
           id: c.id,
@@ -552,14 +846,43 @@
   function newCard() {
     dialog(
       "New decision",
-      `<form id="create"><label>Decision question<input class="field" name="title" required maxlength="500" autofocus></label><label>Context<textarea name="body" maxlength="24000"></textarea></label><label>Project<input class="field" name="project" maxlength="160" value="${esc(project || "Personal")}"></label><label>Priority<select name="priority"><option value="today">Today</option><option value="now">Now</option><option value="later">Later</option></select></label><button class="primary" type="submit">Add to inbox</button><p id="form-error" role="alert"></p></form>`,
+      `<form id="create"><label>Decision question<input class="field" name="title" required maxlength="500" autofocus></label><label>Context<textarea name="body" maxlength="24000"></textarea></label>
+      <details class="new-choices"><summary>Add choices</summary><div id="choice-fields"></div>${button("add-choice", "Add another choice")}
+        <label><input type="checkbox" name="recommend"> Recommend the first choice</label><label>What does this decision hold up?<input class="field" name="blocks" maxlength="1000"></label></details>
+      <label>Project<input class="field" name="project" maxlength="160" value="${esc(project || "Personal")}"></label><label>Priority<select name="priority"><option value="today">Today</option><option value="now">Now</option><option value="later">Later</option></select></label><button class="primary" type="submit">Add to inbox</button><p id="form-error" role="alert"></p></form>`,
     );
+    const addChoice = () => {
+      const box = $("choice-fields"),
+        n = box.children.length + 1;
+      if (n > 6) return;
+      box.insertAdjacentHTML(
+        "beforeend",
+        `<div><label>Choice ${n}<input class="field" name="choice" maxlength="240"></label><label>What happens with choice ${n}?<input class="field" name="consequence" maxlength="1200"></label></div>`,
+      );
+      if (n === 6) $("create").querySelector('[data-action="add-choice"]').hidden = true;
+    };
+    addChoice();
+    addChoice();
+    $("create").querySelector('[data-action="add-choice"]').onclick = addChoice;
     $("create").onsubmit = async (e) => {
       e.preventDefault();
       const submit = e.submitter;
       submit.disabled = true;
       try {
-        const r = await api("/api/new", Object.fromEntries(new FormData(e.target)));
+        const fields = new FormData(e.target);
+        const choices = fields
+          .getAll("choice")
+          .map((label, i) => ({ label: label.trim(), detail: fields.getAll("consequence")[i].trim() }));
+        if (choices.some((o) => o.detail && !o.label)) throw new Error("Give each consequence a choice.");
+        const r = await api("/api/new", {
+          title: fields.get("title"),
+          body: fields.get("body"),
+          blocks: fields.get("blocks"),
+          project: fields.get("project"),
+          priority: fields.get("priority"),
+          options: choices.filter((o) => o.label),
+          recommendFirst: fields.has("recommend") && Boolean(choices[0].label),
+        });
         $("dialog").close();
         await refresh(true);
         setView("inbox", r.id);
@@ -578,22 +901,43 @@
     mobileDetail = false;
     render();
   };
-  $("project").onchange = (e) => {
-    project = e.target.value;
-    mobileDetail = false;
-    render();
-  };
+  compact.addEventListener("change", () => {
+    if (data) projectBar();
+  });
+  document.addEventListener("change", (e) => {
+    if (e.target.id === "request") choose(e.target.value);
+    if (e.target.id === "responder") {
+      const draft = composer(current());
+      draft.engine = e.target.value;
+      draft.requestId = crypto.randomUUID();
+      $("ask-question").textContent = "Ask " + responderName(draft.engine);
+    }
+  });
+  document.addEventListener("submit", (e) => {
+    if (e.target.id !== "ask-form") return;
+    e.preventDefault();
+    askQuestion();
+  });
+  function draftStatus() {
+    return activeDrafts.storageAvailable ? "Saved in this browser" : "Unsaved in this tab";
+  }
   document.addEventListener("input", (e) => {
+    if (e.target.id === "question") {
+      const draft = composer(current());
+      draft.text = e.target.value;
+      draft.requestId = crypto.randomUUID();
+      return;
+    }
     if (e.target.id === "remember") {
       const c = current(),
-        edit = activeDrafts.get(c.id) || { version: c.version };
+        edit = activeDrafts.get(c.id) || newEdit(c);
       edit.remember = e.target.checked;
       activeDrafts.set(c.id, edit);
       return;
     }
     if (!["draft", "note"].includes(e.target.id)) return;
     const c = current(),
-      edit = activeDrafts.get(c.id) || { version: c.version };
+      edit = activeDrafts.get(c.id) || newEdit(c);
     edit[e.target.id] = e.target.value;
     activeDrafts.set(c.id, edit);
     // Keep the cursor in place as contextual actions become available.
@@ -603,8 +947,14 @@
     other.hidden = !edit.note?.trim();
     const send = document.querySelector('[data-action="send"]');
     if (send)
-      send.disabled = !(edit.draft ?? c.draft)?.trim() || !!edit.note?.trim() || edit.version !== c.version;
-    $("edit-state").textContent = "Editing";
+      send.disabled =
+        !(edit.draft ?? c.draft)?.trim() ||
+        !!edit.note?.trim() ||
+        edit.version !== c.version ||
+        contextSeen(c) !== latest(c).sequence;
+    const discard = document.querySelector('[data-action="discard"]');
+    if (discard) discard.hidden = false;
+    $("edit-state").textContent = draftStatus();
   });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
@@ -619,6 +969,42 @@
     }
     const act = b.dataset.action,
       idx = Number(b.dataset.index || 0);
+    if (act === "pick-project") projectPicker();
+    if (act === "project") {
+      if ($("dialog").open) $("dialog").close();
+      selectProject(b.dataset.project);
+      return;
+    }
+    if (act === "open-card") {
+      const card = data.cards.find((x) => x.id === b.dataset.card);
+      if (card) setView(card.view, card.id);
+    }
+    if (act === "open-chat" || act === "close-chat") {
+      openChats.set(selection, act === "open-chat");
+      render();
+      if (act === "open-chat") $("question")?.focus();
+      else document.querySelector('[data-action="open-chat"]')?.focus();
+    }
+    if (act === "prepare-answer") {
+      const c = current(),
+        q = c.questions.find((entry) => entry.id === b.dataset.question);
+      const edit = activeDrafts.get(c.id) || newEdit(c);
+      activeDrafts.set(c.id, { ...edit, note: q.question });
+      render();
+      $("note")?.focus();
+    }
+    if (act === "read-thread") {
+      const c = current(),
+        edit = activeDrafts.get(c.id),
+        sequence = latest(c).sequence;
+      seenThreads.set(c.threadKey || c.id, sequence);
+      if (edit) {
+        edit.seen = sequence;
+        if (edit.baseDraft === (c.draft || "")) edit.version = c.version;
+        activeDrafts.set(c.id, edit);
+      }
+      render();
+    }
     if (act === "close") $("dialog").close();
     if (act === "suggest") suggestDialog(current());
     if (act === "reconcile") reconcileDialog(current());
@@ -626,7 +1012,6 @@
     if (act === "sources") setView("sources");
     if (act === "clear") {
       query = "";
-      project = "";
       $("search").value = "";
       render();
     }
@@ -646,7 +1031,11 @@
       render();
     }
     if (act === "rebase") {
-      activeDrafts.get(selection).version = current().version;
+      activeDrafts.set(selection, {
+        ...activeDrafts.get(selection),
+        version: current().version,
+        baseDraft: current().draft || "",
+      });
       render();
     }
     if (act === "forget") {
@@ -668,12 +1057,16 @@
       e.ctrlKey ||
       e.altKey ||
       $("dialog").open ||
-      e.target.closest("input,textarea,select,[contenteditable]")
+      e.target.closest("input,textarea,select,[contenteditable],.discussion")
     )
       return;
     if (e.key === "/") {
       if (views.has(view)) {
         e.preventDefault();
+        if (compact.matches && mobileDetail) {
+          mobileDetail = false;
+          render();
+        }
         $("search").focus();
       }
       return;

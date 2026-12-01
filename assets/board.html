@@ -1,11 +1,10 @@
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Work Board</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
-/* Generic work board. Title, subtitle and owner name come from meta/board.
-   One column. "Needs you" first, then jobs grouped by whom they wait for.
-   Done and backlog start collapsed so the open work stays on screen. */
+/* The artifact keeps its own live database. Every view uses the project switcher. */
 :root{
   --bg:#f5f6f4; --panel:#ffffff; --fg:#1c2421; --muted:#606d67; --line:#dbe1dd;
   --accent:#20675a; --you:#b0471b; --you-soft:#fbece4; --block:#a3261d; --block-soft:#fbe8e6; --run:#2a5d8a; --run-soft:#e6eef6;
@@ -21,7 +20,7 @@
   --accent:#62c0a7; --you:#f0935f; --you-soft:#3a2418; --block:#ff8a80; --block-soft:#3a1e1b; --run:#83b5e5; --run-soft:#1b2a39;
   --stale:#e3c46a; --stale-soft:#33290f; color-scheme:dark}
 body{background:var(--bg);color:var(--fg);font:15px/1.55 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 56px}
-.wrap{max-width:860px;margin:0 auto;display:grid;gap:24px}
+.wrap{max-width:1080px;margin:0 auto;display:grid;gap:16px}
 h1{font:600 26px/1.2 var(--body);margin:0;text-wrap:balance}
 h2{font:600 14px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.07em;margin:0;color:var(--muted)}
 p{margin:0}
@@ -33,13 +32,28 @@ header{display:grid;gap:6px;padding-top:24px}
 /* The note is one muted line: sessions used to append full status reports to it. Full text on hover or tap. */
 .beat .bn{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;cursor:pointer}
 .beat .bn.open{white-space:normal}
-nav{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 0;margin:0 -4px}
-nav .links{max-width:860px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 4px}
-nav .links::-webkit-scrollbar{display:none}
-nav a{font:500 13px/1 var(--mono);text-decoration:none;color:var(--fg);border:1px solid var(--line);border-radius:99px;padding:6px 10px;white-space:nowrap;background:var(--panel)}
-nav a .n{color:var(--muted);margin-left:4px}
-nav a.hot{border-color:var(--you);color:var(--you)} nav a.hot .n{color:var(--you)}
-nav a.bad{border-color:var(--block);color:var(--block)} nav a.bad .n{color:var(--block)}
+.dock{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding-top:9px}
+nav .links{display:flex;gap:15px}
+nav button{font:600 14px/1.4 var(--body);color:var(--muted);background:none;border:0;border-bottom:2px solid transparent;padding:10px 2px;cursor:pointer}
+nav button[aria-current="page"]{border-bottom-color:var(--accent);color:var(--fg)}
+nav .n{font:12px var(--mono);margin-left:5px}
+.inbox{display:grid;grid-template-columns:minmax(190px,0.8fr) minmax(0,1.6fr);background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.inbox .list{display:block;padding:20px;min-width:0}
+.inbox .card.you{padding:0;border:0;gap:12px}
+.inbox .card .title{font-size:clamp(19px,2.3vw,26px);line-height:1.25}
+.ask-list{border-right:1px solid var(--line);min-width:0}
+.ask-row{display:grid;gap:3px;width:100%;padding:12px;text-align:left;font:inherit;color:var(--fg);border:0;border-bottom:1px solid var(--line);background:var(--panel);cursor:pointer;overflow-wrap:anywhere}
+.ask-row small{font:12px var(--mono);color:var(--muted)}
+.ask-row[aria-pressed="true"]{background:var(--bg);box-shadow:inset 3px 0 var(--accent)}
+.ask-row:focus-visible,nav button:focus-visible,.proj select:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.list-back{display:none}.view-empty{padding:24px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.proj select{max-width:43vw;font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:34px}
+@media(max-width:650px){
+  .inbox{display:block}.ask-list{border-right:0}
+  .inbox.has-asks:not(.reading) .reading-pane,.inbox.reading .ask-list{display:none}
+  .inbox.reading .list-back{display:inline-block;margin:12px 12px 0}
+  .inbox .list{padding:14px}
+}
 section{display:grid;gap:10px;scroll-margin-top:56px}
 section[hidden]{display:none}
 .list{display:grid;gap:8px}
@@ -90,11 +104,19 @@ details.fold[open]>summary::before{transform:rotate(90deg)}
 details.fold>.list{margin-top:10px}
 .outcome{font-size:14px}
 /* Project filter: one board for every project, viewed one project at a time if wanted. */
-.proj{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.proj{display:flex;gap:6px;align-items:center;min-width:0}
 .proj .lab{font:12px/1 var(--mono);color:var(--muted);margin-right:2px}
-.proj button{font:500 13px/1 var(--mono);color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:6px 10px;cursor:pointer;min-height:32px}
+.proj button{font:500 13px/1 var(--body);color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:6px 10px;cursor:pointer;min-height:34px;max-width:25ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .proj button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
 .proj button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.discussion{display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.discussion h3,.discussion p{margin:0}.discussion h3{font-size:15px}
+.discussion ol{list-style:none;margin:0;padding:0}.discussion li{margin-bottom:10px}
+.discussion p,.evidence-quote{white-space:pre-wrap;overflow-wrap:anywhere}
+.discussion label{display:grid;gap:4px}
+.discussion textarea{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:52px}
+.chat-reply,.evidence-quote{border-left:3px solid var(--line);padding-left:12px;margin:7px 0}
+.discussion .btnrow{align-items:center}
 </style>
 
 <div class="wrap">
@@ -103,14 +125,17 @@ details.fold>.list{margin-top:10px}
     <p class="muted" id="subtitle">What needs you, then every job and whom it waits for. Updated by Claude.</p>
     <span class="stamp" id="stamp">Loading…</span>
     <span class="beat" id="beat"></span>
-    <div class="proj" id="proj" role="group" aria-label="Show project"></div>
   </header>
 </div>
-<nav aria-label="Sections"><div class="links" id="nav"></div></nav>
-<div class="wrap" style="margin-top:20px">
+<div class="dock"><div class="wrap">
+  <div class="proj" id="proj" role="group" aria-label="Filter by project"></div>
+  <nav aria-label="Workspace views"><div class="links" id="nav"></div></nav>
+</div></div>
+<main class="wrap" style="margin-top:20px">
   <section id="s-you" aria-labelledby="h-you">
     <h2 id="h-you">Needs you</h2>
-    <div class="list" id="you"><p class="empty">Loading…</p></div>
+    <div class="inbox" id="inbox"><div class="ask-list" id="ask-list" role="group" aria-label="Decision list"></div>
+      <div class="reading-pane"><button type="button" class="btn ghost list-back" id="list-back">← List</button><div class="list" id="you"><p class="empty">Loading…</p></div></div></div>
   </section>
 
   <section hidden id="s-ans" aria-labelledby="h-ans">
@@ -159,8 +184,8 @@ details.fold>.list{margin-top:10px}
       <div class="list" id="backlog"></div></details>
   </section>
 
-  <p class="note">Each job shows whom it waits for. A job not updated for 12 hours is marked stale; after 7 days it moves to Stale. Counts always equal the rows listed.</p>
-</div>
+  <p id="view-empty" class="view-empty" hidden></p>
+</main>
 
 <script>
 (function(){
@@ -247,6 +272,77 @@ details.fold>.list{margin-top:10px}
   }
   // One pending confirmation at a time; it survives re-render so a snapshot does not wipe it.
   let pending=null; // {id, option, other, note, busy, error}
+  const chatOpen=new Map(),chatInputs=new Map();
+  function chatTurns(n){
+    return Object.keys(n).filter(k=>/^q_[a-f0-9]{32}$/.test(k)&&typeof n[k]?.text==='string')
+      .map(key=>({key,question:n[key],reply:n['a_'+key.slice(2)]}))
+      .sort((a,b)=>String(a.question.at).localeCompare(String(b.question.at))||a.key.localeCompare(b.key));
+  }
+  function ownAnswer(n,text=''){
+    pending={id:n.id,option:'',other:true,note:text,busy:false,error:''};
+    render();$('answer-'+n.id)?.focus();
+  }
+  async function postQuestion(n,state){
+    const text=state.text.trim();
+    if(!text||state.busy||!db||!canAnswer)return;
+    state.busy=true;state.error='';
+    state.key||='q_'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+    const key=state.key, cardEl=$('card-'+n.id);
+    const anchor=comments&&cardEl?comments.anchorFor(cardEl).catch(()=>null):Promise.resolve(null);
+    render();
+    try{
+      await db.collection('needs').doc(n.id).update({hasQuestions:true,[key]:{text,at:new Date().toISOString()}});
+      state.text='';state.key='';
+      const prompt='Card question (card '+n.id+') for '+(n.sessionId||n.session||'the owning session')+
+        ' ('+key+'). Read the card and its conversation. Reply in a_'+key.slice(2)+
+        ' with {text, at, sessionId}. Keep the decision open. Question: '+text;
+      void (async()=>{
+        const target=await anchor;
+        if(target&&await comments.canSendToClaude()==='available')
+          await comments.sendToClaude({anchor:target,text:prompt.slice(0,2000)});
+      })().catch(()=>{});
+    }catch{state.error='Could not save the question. Try again.'}
+    finally{state.busy=false;render()}
+  }
+  function conversation(n,canAsk){
+    const turns=chatTurns(n),box=el('div');
+    if(!(chatOpen.get(n.id)??Boolean(turns.length))){
+      if(turns.length){
+        const open=el('button','btn ghost','Show conversation');open.type='button';
+        open.onclick=()=>{chatOpen.set(n.id,true);render()};box.append(open);
+      }
+      return box;
+    }
+    box.className='discussion';box.setAttribute('role','region');box.setAttribute('aria-label','Card conversation');
+    const head=el('div','btnrow');head.append(el('h3',null,'Card conversation'));
+    const close=el('button','btn ghost','Close');close.type='button';
+    close.onclick=()=>{chatOpen.set(n.id,false);render()};head.append(close);box.append(head);
+    const list=el('ol');
+    for(const turn of turns){
+      const item=el('li');item.append(el('b',null,'You'),el('p',null,turn.question.text));
+      if(canAsk){
+        const use=el('button','btn ghost','Prepare as my answer');use.type='button';
+        use.onclick=()=>ownAnswer(n,turn.question.text);item.append(use);
+      }
+      const response=el('div','chat-reply');response.append(el('b',null,n.session||n.sessionId||'Card owner'));
+      response.append(el('p',null,turn.reply?.text||'Waiting for a reply…'));item.append(response);list.append(item);
+    }
+    if(turns.length)box.append(list);
+    if(canAsk){
+      if(!chatInputs.has(n.id))chatInputs.set(n.id,{text:'',key:'',busy:false,error:''});
+      const state=chatInputs.get(n.id),label=el('label',null,'Ask a follow-up'),input=el('textarea');
+      input.id='question-'+n.id;input.maxLength=2000;input.value=state.text;input.disabled=state.busy;
+      label.append(input);box.append(label);
+      const actions=el('div','btnrow'),ask=el('button','btn',state.busy?'Saving…':'Ask card owner');
+      ask.type='button';ask.disabled=state.busy||!state.text.trim();
+      input.oninput=()=>{state.text=input.value;state.key='';ask.disabled=!state.text.trim()};
+      ask.onclick=()=>postQuestion(n,state);
+      const write=el('button','btn ghost','Write my own answer');write.type='button';write.onclick=()=>ownAnswer(n);
+      actions.append(ask,write);box.append(actions);
+      if(state.error)box.append(el('p','err',state.error));
+    }
+    return box;
+  }
   function answer(n){
     if(!db||!pending||pending.busy)return;
     const choice=pending.other?pending.note.trim():pending.option;
@@ -267,10 +363,16 @@ details.fold>.list{margin-top:10px}
     if(n.priority==='now')r.append(el('span','chip now','Now'));
     else r.append(el('span','chip you','Decision'));
     r.append(el('span','title',n.question||n.id));c.append(r);
-    if(n.blocks)c.append(el('p','blocks','Blocks: '+n.blocks));
+    if(n.body){
+      const quote=n.evidenceQuote&&n.body.includes(n.evidenceQuote)?n.evidenceQuote:n.body;
+      const evidence=el('blockquote','evidence-quote',quote);
+      if(n.sender)evidence.append(el('footer','meta',n.sender));c.append(evidence);
+      if(quote!==n.body){const full=el('details','why');full.append(el('summary',null,'Full message'),el('p',null,n.body));c.append(full)}
+    }
+    if(n.blocks)c.append(el('p','blocks','Holds up · '+n.blocks));
     if(n.session||n.sessionId)c.append(el('p','meta','Session: '+(n.session||n.sessionId)));
     else{const w=el('p','meta');w.append(el('span','chip stale','No session'),' the answer has no owner to wake');c.append(w)}
-    if(n.context){const d=el('details','why');d.append(el('summary',null,'Why'),el('p','muted',n.context));c.append(d)}
+    if(n.context){const d=el('details','why');d.open=!n.body;d.append(el('summary',null,'Context'),el('p','muted',n.context));c.append(d)}
     const opts=Array.isArray(n.options)?n.options:[];
     const o=el('div','opts');
     opts.forEach((x,i)=>{
@@ -284,16 +386,16 @@ details.fold>.list{margin-top:10px}
       o.append(b);
     });
     if(canAnswer){
-      const otherSel=pending&&pending.id===n.id&&pending.other;
-      const b=el('button','opt other'+(otherSel?' sel':''),'Other answer…');b.type='button';b.setAttribute('aria-pressed',otherSel?'true':'false');
-      b.onclick=()=>{pending={id:n.id,option:'',other:true,note:'',busy:false,error:''};render()};
+      const b=el('button','opt other','Other…');b.type='button';b.setAttribute('aria-label','Other');
+      b.append(el('small',null,'Ask a question or write your own answer.'));
+      b.onclick=()=>{if(!pending?.busy)pending=null;chatOpen.set(n.id,true);render();$('question-'+n.id)?.focus()};
       o.append(b);
     }
     if(opts.length||canAnswer)c.append(o);
     if(canAnswer&&pending&&pending.id===n.id){
       const box=el('div','confirm');
       box.append(el('p',null,pending.other?'Write your answer for Claude:':'Confirm your choice: '+pending.option));
-      const ta=document.createElement('textarea');ta.placeholder=pending.other?'Your answer':'Optional note for Claude';ta.value=pending.note;ta.oninput=()=>{pending.note=ta.value};
+      const ta=document.createElement('textarea');ta.id='answer-'+n.id;ta.placeholder=pending.other?'Your answer':'Optional note for Claude';ta.setAttribute('aria-label',ta.placeholder);ta.value=pending.note;ta.oninput=()=>{pending.note=ta.value};
       box.append(ta);
       const row=el('div','btnrow');
       const ok=el('button','btn',pending.busy?'Saving…':'Confirm');ok.type='button';ok.disabled=pending.busy;ok.onclick=()=>answer(n);
@@ -301,12 +403,12 @@ details.fold>.list{margin-top:10px}
       row.append(ok,no);box.append(row);
       if(pending.error)box.append(el('p','err',pending.error));
       c.append(box);
-      if(pending.other)setTimeout(()=>ta.focus(),0);
     }
     const m=el('div','meta');const t=when(n.askedAt);
     if(n.askedAt)m.textContent='asked '+(t?ago(t):n.askedAt);
     if(n.link){if(n.askedAt)m.append(' · ');m.append(n.link.startsWith('http')?link(n.link,'details'):document.createTextNode(n.link))}
     if(n.askedAt||n.link)c.append(m);
+    if(chatOpen.has(n.id)||n.hasQuestions)c.append(conversation(n,canAnswer));
     return c;
   }
   function answeredCard(n){
@@ -321,6 +423,7 @@ details.fold>.list{margin-top:10px}
     if(late)m.append(el('span','chip stale','Not picked up'),' ');
     m.append('answered '+(t?ago(t):'')+' · '+(n.claimedBy?'a session is working on it':who?'waits for session '+who:'no session owns this card')+(n.forwardedAt?' · forwarded':''));
     c.append(m);
+    if(n.hasQuestions)c.append(conversation(n,false));
     return c;
   }
   function decisionCard(n){
@@ -330,23 +433,56 @@ details.fold>.list{margin-top:10px}
     if(n.outcome)c.append(el('p','outcome muted','Claude: '+n.outcome));
     const t=when(n.pickedUpAt||n.answeredAt);
     if(t)c.append(el('div','meta',ago(t)));
+    if(n.hasQuestions)c.append(conversation(n,false));
     return c;
   }
   function fill(id,items,empty){const box=$(id);box.replaceChildren();if(!items.length){if(empty)box.append(el('p','empty',empty));return}items.forEach(x=>box.append(x))}
 
-  const NAV=[['s-you','Needs you'],['s-ans','Answered'],['s-new','Changed'],['s-block','Blocked'],['s-run','Working'],['s-wait','Waiting'],['s-dec','Decisions'],['s-done','Done'],['s-stale','Stale'],['s-back','Backlog']];
+  const panes={
+    inbox:['s-you'],
+    jobs:['s-new','s-block','s-run','s-wait','s-stale','s-back'],
+    history:['s-ans','s-dec','s-done']
+  };
+  let pane='inbox',selected='',reading=false;
+  const narrow=matchMedia('(max-width:650px)');
+  function openView(next,id=''){
+    pane=next;selected=id;reading=!!id;
+    const params=new URLSearchParams({view:pane,project:proj});
+    if(id)params.set('card',id);
+    try{history.pushState(null,'','#'+params)}catch{}
+    render();
+  }
+  function applyRoute(){
+    const raw=location.hash.slice(1), params=new URLSearchParams(raw);
+    pane=Object.hasOwn(panes,params.get('view'))?params.get('view'):'inbox';
+    selected=params.get('card')||(raw.startsWith('card-')?raw.slice(5):'');
+    const section=Object.keys(panes).find(key=>panes[key].includes(raw));
+    if(section)pane=section;
+    if(params.has('project'))rememberProject(params.get('project')||'all');
+    reading=!!selected;
+    render();
+  }
   function nav(counts){
     const box=$('nav');box.replaceChildren();
-    NAV.forEach(([id,label])=>{
-      const show=id==='s-you'||(counts[id]||0)>0;
-      $(id).hidden=!show;
-      if(!show)return;
-      const a=el('a',(id==='s-you'&&counts[id])?'hot':(id==='s-block'&&counts[id])?'bad':'');a.href='#'+id;
-      a.append(label);a.append(el('span','n',String(counts[id]||0)));
-      // Opening a folded section from the nav: unfold it first, then scroll.
-      a.onclick=e=>{const f=$(id).querySelector('details.fold');if(f)f.open=true;e.preventDefault();$(id).scrollIntoView({behavior:'smooth',block:'start'})};
-      box.append(a);
-    });
+    let visible=false;
+    for(const [name,sections] of Object.entries(panes)){
+      for(const id of sections){
+        $(id).hidden=name!==pane||(id!=='s-you'&&!counts[id]);
+        if(!$(id).hidden)visible=true;
+      }
+      const label={inbox:'Inbox',jobs:'Jobs',history:'History'}[name];
+      const b=el('button',null,label);b.type='button';
+      const count=sections.filter(id=>id!=='s-new').reduce((sum,id)=>sum+(counts[id]||0),0);
+      if(count)b.append(el('span','n',count));
+      if(name===pane)b.setAttribute('aria-current','page');
+      b.onclick=()=>{
+        openView(name);
+        $('nav').querySelector('[aria-current="page"]').focus({preventScroll:true});
+      };
+      box.append(b);
+    }
+    $('view-empty').hidden=visible;
+    if(!visible)$('view-empty').textContent=(pane==='jobs'?'No jobs':'No history')+(proj==='all'?' yet.':' for '+proj+'.');
   }
 
   let needs=[],jobs=[],meta=null,got={needs:false,jobs:false};
@@ -359,21 +495,35 @@ details.fold>.list{margin-top:10px}
   window.addEventListener('pagehide',markSeen);
   // A record's project: its own 'project' field, else the id prefix before the first dash ("acme-..." -> acme).
   const projOf=x=>String(x.project||(String(x.id).includes('-')?String(x.id).split('-')[0]:'other')).toLowerCase();
-  const fromHash=()=>{const m=/(?:^#|&)project=([A-Za-z0-9_.~-]+)/.exec(location.hash);return m?m[1].toLowerCase():null};
-  let proj=fromHash();
+  let proj=new URLSearchParams(location.hash.slice(1)).get('project')?.toLowerCase();
   if(!proj){try{proj=localStorage.getItem('wb-project')}catch(e){proj=null}}
   proj=proj||'all';
-  function setProj(p){proj=p;try{localStorage.setItem('wb-project',p)}catch(e){}render()}
-  window.addEventListener('hashchange',()=>{const p=fromHash();if(p&&p!==proj)setProj(p)});
+  function rememberProject(p){
+    proj=p.toLowerCase();
+    try{localStorage.setItem('wb-project',proj)}catch{}
+  }
+  function setProj(p){rememberProject(p);openView(pane)}
+  window.addEventListener('hashchange',applyRoute);
+  window.addEventListener('popstate',applyRoute);
+  narrow.addEventListener('change',()=>render());
+  $('list-back').onclick=()=>openView('inbox');
   function projBar(){
     const all=[...new Set([...needs,...jobs].map(projOf))].sort();
     const box=$('proj');box.replaceChildren();
-    if(all.length<2&&proj==='all')return;
-    box.append(el('span','lab','Show'));
-    ['all',...all].forEach(p=>{
+    box.append(el('span','lab','Project'));
+    const many=all.length>(narrow.matches?2:4);
+    const shown=many?(proj==='all'?[]:[proj]):[...new Set([...all,...(proj==='all'?[]:[proj])])];
+    ['all',...shown].forEach(p=>{
       const b=el('button',null,p==='all'?'All projects':p);b.type='button';
       b.setAttribute('aria-pressed',p===proj?'true':'false');b.onclick=()=>setProj(p);box.append(b);
     });
+    if(many){
+      const picker=el('select');picker.setAttribute('aria-label','Find project');
+      picker.add(new Option('Find project…',''));
+      all.forEach(p=>picker.add(new Option(p,p)));
+      picker.onchange=()=>{if(picker.value)setProj(picker.value)};
+      box.append(picker);
+    }
   }
   function beat(){
     const b=$('beat');
@@ -386,13 +536,22 @@ details.fold>.list{margin-top:10px}
   }
   function render(){
     if(!got.needs||!got.jobs)return;
+    const editor=document.activeElement;
+    const caret=editor?.matches('textarea[id]')?[editor.selectionStart,editor.selectionEnd]:null;
+    const target=reading&&needs.find(n=>n.id===selected);
+    if(target&&proj!=='all'&&projOf(target)!==proj)rememberProject(projOf(target));
     projBar();
     const keep=x=>proj==='all'||projOf(x)===proj;
     const needsAll=needs, jobsAll=jobs;
     const needs_=needsAll.filter(keep), jobs_=jobsAll.filter(keep);
-    renderLists(needs_,jobs_);
+    const outside=needsAll.filter(n=>!keep(n)&&n.status!=='answered').length;
+    renderLists(needs_,jobs_,outside);
+    if(caret){
+      const next=$(editor.id);
+      if(next&&!next.disabled){next.focus({preventScroll:true});next.setSelectionRange(...caret);next.scrollTop=editor.scrollTop}
+    }
   }
-  function renderLists(needs,jobs){
+  function renderLists(needs,jobs,outside){
     const openNeeds=needs.filter(n=>n.status!=='answered')
       .sort((a,b)=>(PRI[a.priority]??1)-(PRI[b.priority]??1)||(when(a.askedAt)||0)-(when(b.askedAt)||0));
     // Chat answers wait here too when another session owns the card (pickedUp is then false, not missing).
@@ -411,7 +570,29 @@ details.fold>.list{margin-top:10px}
     const changed=jobs.filter(j=>{const t=when(j.updatedAt);return t&&t>seenAt&&t-now<5*60e3})
       .sort((a,b)=>(when(b.updatedAt)||0)-(when(a.updatedAt)||0));
     g.done=g.done.slice(0,10);
-    fill('you',openNeeds.map(needCard),'Nothing needs you right now.');
+    if(!openIds.has(selected))selected=openNeeds[0]?.id||'';
+    const active=openNeeds.find(n=>n.id===selected);
+    $('inbox').classList.toggle('has-asks',!!active);
+    $('inbox').classList.toggle('reading',reading&&!!active);
+    $('ask-list').hidden=!active;
+    $('inbox').style.gridTemplateColumns=active?'':'1fr';
+    fill('ask-list',openNeeds.map(n=>{
+      const b=el('button','ask-row');b.type='button';
+      b.setAttribute('aria-pressed',String(n.id===selected));
+      b.append(el('small',null,(n.priority||'today')+' · '+projOf(n)),el('strong',null,n.question||n.id));
+      b.onclick=()=>{
+        openView('inbox',n.id);
+        if(narrow.matches)$('list-back').focus({preventScroll:true});
+      };
+      return b;
+    }));
+    const clear=proj==='all'?'Nothing needs you right now.':'Inbox clear for '+proj+'.';
+    const remainder=outside?' '+outside+(outside===1?' decision waits':' decisions wait')+' in other projects.':'';
+    fill('you',active?[needCard(active)]:[],clear+remainder);
+    if(!active&&outside){
+      const b=el('button','btn ghost','Show all projects');b.type='button';
+      b.onclick=()=>setProj('all');$('you').append(b);
+    }
     fill('blocked',g.blocked.map(jobCard),'Nothing is blocked.');
     fill('working',g.working.map(jobCard),'No job is running.');
     fill('waiting',[...g.you,...g.waiting].map(jobCard),'Nothing waiting.');
@@ -466,6 +647,7 @@ details.fold>.list{margin-top:10px}
     // Keep relative times ("12 min ago", stale marks) honest without a reload.
     setInterval(render,60e3);
   }
+  applyRoute();
   start();
 })();
 </script>

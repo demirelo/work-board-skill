@@ -6,15 +6,33 @@
     "title": "Launch note for Thursday",
     "question": "Approve the launch note?",
     "priority": "now",
-    "reason": "The release team is waiting for your copy review.",
+    "reason": "Maya needs a decision before she schedules the release.",
+    "blocks": "Thursday’s launch note",
     "sender": "Maya Chen · #launch",
     "destination": "#launch · Northstar",
     "thread": "launch-note-v2",
     "body": "The release is ready for Thursday. Can you confirm the wording for the launch note before I schedule it?",
+    "evidenceQuote": "Can you confirm the wording for the launch note before I schedule it?",
     "draft": "We’re ready for Thursday. Please lead with the new review flow and keep the setup steps in the first paragraph.",
+    "options": ["Approve draft"]
+  },
+  {
+    "source": "Slack",
+    "eventId": "launch-note-help-link",
+    "project": "Northstar",
+    "title": "Help link for the launch note",
+    "question": "Include the help link?",
+    "priority": "today",
+    "reason": "The support team needs a decision before the note goes out.",
+    "sender": "Leo Park · #launch",
+    "destination": "#launch · Northstar",
+    "thread": "launch-note-v2",
+    "body": "Support has finished the new setup guide. Should we link it in the launch note?",
     "options": [
-      "Approve draft"
-    ]
+      {"label": "Include the link", "detail": "Give readers a direct path to the setup guide."},
+      {"label": "Keep the note short", "detail": "Leave the guide for the follow-up email."}
+    ],
+    "recommendFirst": true
   },
   {
     "source": "GitHub",
@@ -27,9 +45,11 @@
     "sender": "Atlas · pull request #184",
     "destination": "Atlas · PR #184",
     "body": "The fix for the checkout timeout is ready. CI passed on the last commit. Please choose the next step.",
+    "blocks": "The Atlas checkout release",
+    "recommendFirst": true,
     "options": [
-      "Request a final review",
-      "Run another test"
+      {"label": "Request a final review", "detail": "Ask a second engineer to check the fix."},
+      {"label": "Run another test", "detail": "Keep the release on hold for one more checkout test."}
     ]
   },
   {
