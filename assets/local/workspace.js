@@ -310,6 +310,27 @@ function blank(title, detail, action = "") {
     '<section class="blank"><h2>' + esc(title) + "</h2><p>" + esc(detail) + "</p>" + action + "</section>"
   );
 }
+function inboxCheckIns(sessions) {
+  if (!sessions.length) return "";
+  const receipts = sessions.filter((s) => s.pickupAt);
+  const latest = receipts.reduce((last, s) => (!last || s.pickupAt > last.pickupAt ? s : last), null);
+  const count = sessions.length + (sessions.length === 1 ? " linked session" : " linked sessions");
+  return (
+    '<div class="inbox-checkins" role="group" aria-label="Session activity"><span>' +
+    count +
+    " · " +
+    (receipts.length ? receipts.length + " checked in" : "No check-ins yet") +
+    "</span>" +
+    (latest
+      ? "<span>Latest check-in · " +
+        esc(dateLabel(latest.pickupAt, true)) +
+        " · " +
+        esc(latest.label) +
+        "</span>"
+      : "") +
+    "</div>"
+  );
+}
 function waiting() {
   return items.filter((i) => i.card?.view === "inbox" && (!project || i.project === project));
 }
@@ -328,19 +349,22 @@ function render() {
     const firstRun = !project && !data.sessions.length && !data.cards.length && !data.tasks.length;
     const linked = data.sessions.filter((s) => !s.archivedAt && (!project || s.project === project));
     const firstDecision = linked.length && !data.cards.some((c) => !project || c.project === project);
-    const hasDirection = firstDecision && latestDirection(linked, data.directions);
+    const direction = firstDecision && latestDirection(linked, data.directions);
     if (waitingItems.length) root.innerHTML = decisionInbox(waitingItems, project);
-    else if (firstDecision)
-      root.innerHTML = blank(
-        "No decisions yet",
-        hasDirection
-          ? "Check your direction in Sessions. Decision cards will appear here."
-          : "Ask a linked session for the next decision it needs from you. Its card will appear here.",
-        hasDirection
-          ? "<button data-view-linked>View linked sessions</button>"
-          : '<button class="primary" data-ask-session>Ask a session</button>',
-      );
-    else
+    else if (firstDecision) {
+      let detail = "Decision cards appear here automatically when a session posts them.";
+      let action = '<button class="primary" data-ask-session>Ask a session</button>';
+      if (direction) {
+        const owner = linked.find((s) => s.id === direction.owner);
+        detail = direction.reply
+          ? owner.label + " replied to your direction."
+          : "Check your direction in Sessions. Decision cards appear here automatically.";
+        action = direction.reply
+          ? '<button data-session="' + esc(owner.id) + '">Read reply</button>'
+          : "<button data-view-linked>View linked sessions</button>";
+      }
+      root.innerHTML = blank("No decisions yet", detail, action + inboxCheckIns(linked));
+    } else
       root.innerHTML = blank(
         firstRun ? "Bring your sessions into Work Board" : "You’re all caught up",
         firstRun
@@ -348,9 +372,11 @@ function render() {
           : project
             ? "No open decisions for " + project + "."
             : "New decisions from your sessions will appear here.",
-        !project && !data.sessions.length
-          ? '<button class="primary" data-import>Import sessions</button>'
-          : "",
+        linked.length
+          ? inboxCheckIns(linked)
+          : !project && !data.sessions.length
+            ? '<button class="primary" data-import>Import sessions</button>'
+            : "",
       );
   } else if (canvasViews.has(view)) {
     auxURL = "";

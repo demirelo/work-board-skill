@@ -128,6 +128,9 @@ module.exports = async function importBrowser(browser, root) {
     assert.ok((await setup.inputValue()).includes("board.sqlite3"));
     await page.keyboard.press("Escape");
     await page.goto(url + "/#inbox");
+    const activity = page.getByRole("group", { name: "Session activity" });
+    await activity.getByText("2 linked sessions · 2 checked in").waitFor();
+    await activity.getByText(/Latest check-in/).waitFor();
     await ask.click();
     const recipient = dialog.getByLabel("To session");
     assert.equal(await recipient.inputValue(), "");
@@ -164,6 +167,40 @@ module.exports = async function importBrowser(browser, root) {
     execFileSync("python3", [...ack, "--reply", "The release date is set."], { cwd: root, env });
     await guide.getByRole("button", { name: "Read reply" }).click({ timeout: 8000 });
     await dialog.getByText("The release date is set.", { exact: true }).waitFor();
+    await page.goto(url + "/?project=Atlas#inbox");
+    await btn("Read reply").click();
+    await dialog.getByText("The release date is set.", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    execFileSync(
+      "python3",
+      [
+        "-m",
+        "workboard",
+        "--db",
+        join(home, "board.sqlite3"),
+        "ingest",
+        "--owner",
+        owner,
+        "--project",
+        "Atlas",
+      ],
+      {
+        cwd: root,
+        env,
+        input: JSON.stringify({
+          source: "Session QA",
+          eventId: "release-window",
+          title: "Which release window?",
+          kind: "decision",
+          options: ["Monday", "Tuesday"],
+        }),
+      },
+    );
+    await page
+      .locator(".inbox-row")
+      .getByText("Which release window?", { exact: true })
+      .waitFor({ timeout: 8000 });
+    assert.equal(await activity.count(), 0);
     assert.deepEqual(errors, []);
     console.log(
       "Passed first-run import, project and activity filters, exact-owner pickup, skipped sessions, folder following, native settings, and mobile layout.",
