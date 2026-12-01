@@ -61,18 +61,18 @@ module.exports = async function workspaceBrowser(browser, url, cli) {
     await launch("Review next").click();
     assert.equal(await drawer.getByRole("link").getAttribute("href"), exact);
     assert.equal(await drawer.getByRole("button", { name: "Send direction" }).count(), 0);
-    await frame.getByRole("button", { name: "Other", exact: true }).click();
-    await frame.getByLabel("Ask a follow-up").fill("Does this affect mobile?");
+    await frame.getByRole("button", { name: "Ask a question", exact: true }).click();
+    await frame.getByLabel("Your question").fill("Does this affect mobile?");
     await frame.getByRole("button", { name: "Ask card owner" }).click();
-    await frame.getByText("Decision stays open.").waitFor();
+    await frame.getByText("Question queued for Checkout’s next check.").waitFor();
     const card = (await state()).cards.find((c) => c.id === linked);
     assert.equal(card.status, "open");
     assert.equal(card.questions.length, 1);
     assert.equal(card.questions[0].engine, "owner");
-    await frame.getByLabel("Ask a follow-up").fill("Unsent follow-up");
-    await frame.getByLabel("Ask a follow-up").press("Escape");
-    await frame.getByLabel("Ask a follow-up").waitFor({ state: "hidden" });
-    await frame.getByRole("button", { name: "Other", exact: true }).press("Escape");
+    await frame.getByLabel("Your question").fill("Unsent follow-up");
+    await frame.getByLabel("Your question").press("Escape");
+    await frame.getByLabel("Your question").waitFor({ state: "hidden" });
+    await frame.getByLabel("Your answer", { exact: true }).press("Escape");
     await drawer.waitFor({ state: "hidden" });
     assert.equal(await page.evaluate(() => document.activeElement.id), "next-decision");
     await row("Review checkout?").getByText("Waiting for Checkout", { exact: true }).waitFor();
@@ -81,8 +81,9 @@ module.exports = async function workspaceBrowser(browser, url, cli) {
       .getByText("Reply from Checkout", { exact: true })
       .waitFor({ timeout: 8000 });
     await launch("Review next").click();
-    await frame.getByLabel("Ask a follow-up").waitFor();
-    assert.equal(await frame.getByLabel("Ask a follow-up").inputValue(), "Unsent follow-up");
+    await frame.getByRole("button", { name: "View conversation (1)" }).click();
+    await frame.getByLabel("Your question").waitFor();
+    assert.equal(await frame.getByLabel("Your question").inputValue(), "Unsent follow-up");
     await frame.getByText("Only the mobile checkout changes.", { exact: true }).waitFor();
     assert.equal((await state()).cards.find((c) => c.id === linked).status, "open");
     await launch("Close details").press("2");
@@ -213,6 +214,26 @@ module.exports = async function workspaceBrowser(browser, url, cli) {
     await menu.getByRole("button", { name: "Personal workspace" }).click();
     await page.locator(".inbox-row").first().waitFor();
     assert.equal((await state()).tasks.filter((t) => t.title === "Review mobile spacing").length, 1);
+    // A message sent in the question box can become the decision even if its owner has not replied.
+    const customId = post(owner, "Start the next steps now?", "custom-decision");
+    await page.goto(start + "/" + customId);
+    const answerBox = frame.getByLabel("Your answer", { exact: true });
+    await answerBox.waitFor();
+    assert.ok(await frame.getByRole("button", { name: "Send answer", exact: true }).isDisabled());
+    await frame.getByRole("button", { name: "Ask a question", exact: true }).click();
+    const decisionText = "Finish the contracts first. Then update the apps.";
+    await frame.getByLabel("Your question").fill(decisionText);
+    await frame.getByRole("button", { name: "Ask card owner" }).click();
+    const useMessage = frame.getByRole("button", { name: "Send this as my answer", exact: true });
+    await useMessage.waitFor();
+    const queued = cli(["questions", "--owner", owner]).filter((q) => q.card === customId);
+    assert.equal(queued.length, 1);
+    await useMessage.click();
+    await frame.getByText("Answer saved · undo available", { exact: true }).waitFor();
+    const resolved = (await state()).cards.find((c) => c.id === customId);
+    assert.equal(resolved.handoff.answer, decisionText);
+    assert.equal(resolved.handoff.owner, owner);
+    assert.equal(cli(["questions", "--owner", owner]).filter((q) => q.card === customId).length, 0);
     assert.deepEqual(errors, []);
     console.log(
       "Passed workspace inbox, exact links, conditional fallback, question receipt, nested Escape, workspace isolation, task views and owner pickup.",

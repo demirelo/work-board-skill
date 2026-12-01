@@ -12,7 +12,7 @@ import threading
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import claude_questions, discovery, onboarding, session_links, steering, store
+from . import claude_questions, discovery, discussion, onboarding, session_links, steering, store
 
 ROOT = Path(__file__).resolve().parents[1]
 EVENTS = {
@@ -289,13 +289,7 @@ def context(db, db_path, harness, event):
         previous = db.execute(
             "SELECT signature,pickupAt FROM session_imports WHERE owner=?", (id_,)
         ).fetchone()
-        questions = [
-            r[0]
-            for r in db.execute(
-                "SELECT id FROM questions WHERE owner=? AND engine='owner' AND answer IS NULL AND error IS NULL ORDER BY id",
-                (id_,),
-            )
-        ]
+        questions = [q["id"] for q in discussion.pending(db, id_)]
         directions = [
             r[0]
             for r in db.execute(
@@ -355,7 +349,10 @@ def context(db, db_path, harness, event):
             f"{steering.posting_instructions(db, db_path, id_)}\n"
             f"Pending for this owner: {len(questions)} questions, {len(directions)} directions, {len(ready)} approved decisions. "
             f"Read questions --owner {id_}, directions --owner {id_}, or next --owner {id_} as needed. "
-            "Answer questions with reply. Acknowledge received directions with direction-ack. Follow normal approval and pickup rules."
+            "Answer questions with reply. Acknowledge received directions with direction-ack. "
+            "Use claim with the listed ID, owner and version before acting on an approved decision. "
+            "Record the verified outcome with complete and the handoff key so the user sees completion. "
+            "If you already carried out that decision, verify the result and record it without repeating the work."
         )
     if harness == "antigravity":
         return {"injectSteps": [{"systemMessage": {"systemMessage": message}}]}

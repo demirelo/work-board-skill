@@ -870,6 +870,21 @@ textarea {
   min-height: 85px;
   line-height: 1.55;
 }
+.answer-compose {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.answer-compose label {
+  font-weight: 600;
+}
+.answer-compose textarea {
+  min-height: 62px;
+  margin: 0;
+}
+.answer-compose .chat-controls {
+  justify-content: space-between;
+}
 .choice-confirm {
   display: grid;
   min-width: 0;

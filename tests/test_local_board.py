@@ -188,6 +188,16 @@ class BoardTest(unittest.TestCase):
             store.state(self.db)["cards"][0]["questions"][0]["answer"], answered["answer"]
         )
 
+    def test_closed_card_stops_queuing_questions_until_undo(self):
+        card = self.add()
+        question, _ = discussion.ask(self.db, card["id"], uuid.uuid4().hex, "Finish the contracts first.")
+        saved = store.update_card(self.db, card["id"], card["version"], "approve", {"answer": question["question"]})
+        self.assertEqual(saved["handoff"]["answer"], question["question"])
+        self.assertFalse(discussion.pending(self.db, "owner"))
+        self.assertEqual(discussion.history(self.db, card["id"]), [question])
+        store.update_card(self.db, card["id"], saved["version"], "undo", {})
+        self.assertEqual(discussion.pending(self.db, "owner"), [question])
+
     def test_model_follow_up_gets_only_this_cards_conversation_and_draft(self):
         card = self.add("ask", project="Alpha")
         other = self.add("other", project="Beta")

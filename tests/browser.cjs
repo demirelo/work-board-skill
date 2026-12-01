@@ -77,9 +77,12 @@ async function main() {
     await page.getByLabel("Context", { exact: true }).fill("The team needs a date.");
     await page.getByRole("button", { name: "Add to inbox" }).click();
     await heading("Choose a review date?");
-    await page.getByRole("button", { name: "Add note" }).click();
-    await page.locator("#note").fill("Thursday afternoon");
-    await page.getByRole("button", { name: "Use my answer" }).click();
+    const custom = page.getByLabel("Your answer", { exact: true });
+    await custom.fill("Thursday afternoon");
+    await page.reload();
+    await custom.waitFor();
+    assert.equal(await custom.inputValue(), "Thursday afternoon");
+    await page.getByRole("button", { name: "Send answer", exact: true }).click();
     await nav("History");
     await heading("Choose a review date?");
     assert.equal(

@@ -80,7 +80,7 @@ Pick a project at the top. The board remembers your choice across views and relo
 
 Read the source under the question. A producer can set `blocks`, include an exact `evidenceQuote` from `body`, and supply choices as `{label, detail}`. Set `recommendFirst: true` to recommend the first choice. An empty options array lets the user write an answer. **New decision → Add choices** provides the same controls in the browser.
 
-Select an answer, add a comment if you want, then select **Confirm choice**. With a keyboard, press the number for the answer and press Enter to confirm. The board saves the answer and comment together. You have 30 seconds to undo. After that, History shows whether the owner has picked up your answer. A linked Claude Code or Codex chat with pickup enabled checks on the next user message.
+Write your decision in **Your answer** and select **Send answer** to finish in one step. To use a suggested choice, select it, add a comment if you want, then select **Confirm choice**. With a keyboard, press the number for the answer and press Enter to confirm. The board saves the answer and comment together. You have 30 seconds to undo. After that, History shows whether the owner has picked up your answer. A linked Claude Code or Codex chat with pickup enabled checks on the next user message.
 
 The dedicated reviewer in **Board tools → Decision inbox** groups requests with the same explicit thread, project, source, and owner. Slack and GitHub also use the channel or repository. Each request keeps its own draft, decision, and receipt. Use the request selector to switch between them. **Thread activity** shows events in the order the board received them. The browser restores unfinished edits for this board on the same browser profile. **Save draft** writes the draft to SQLite.
 
@@ -88,7 +88,7 @@ When a message arrives during review, read it and select **Mark read and continu
 
 ### Ask a question on the card
 
-Choose **Other**. Ask Claude, Codex, or the card owner a question. A model receives the selected card, recent thread context, its draft, and recent replies on that card. It uses the signed-in CLI on this computer. The local rules engine can stay active for intake. **Prepare as my answer** copies a message to the decision editor, where you can change it and confirm it.
+Choose **Ask a question** to ask Claude, Codex, or the card owner. Open **View conversation** to read a reply. A model receives the selected card, recent thread context, its draft, and recent replies on that card. It uses the signed-in CLI on this computer. The local rules engine can stay active for intake. **Send this as my answer** records your earlier message as the decision. The owner picks it up after the Undo window.
 
 A card owner can use any tool that reads and writes JSON to the CLI.
 

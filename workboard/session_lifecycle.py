@@ -21,7 +21,8 @@ def work(cards, jobs, directions):
         owner = card.get("sessionId")
         if card.get("status") == "answered":
             count(owner, "completed" if card.get("pickedUp") else "handoffs")
-        elif card.get("bucket") != "reference" and card.get("view") != "reference":
+            continue
+        if card.get("bucket") != "reference" and card.get("view") != "reference":
             count(owner, "decisions")
         for msg in card.get("questions", []):
             if msg.get("engine") == "owner" and msg.get("answer") is None and not msg.get("error"):

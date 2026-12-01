@@ -67,7 +67,9 @@ def pending(db, owner):
     return [
         dict(row)
         for row in db.execute(
-            "SELECT * FROM questions WHERE owner=? AND engine='owner' AND answer IS NULL ORDER BY askedAt,id",
+            "SELECT q.* FROM questions q JOIN cards c ON c.id=q.card "
+            "WHERE q.owner=? AND q.engine='owner' AND q.answer IS NULL AND q.error IS NULL "
+            "AND json_extract(c.data,'$.status')='open' ORDER BY q.askedAt,q.id",
             (owner,),
         )
     ]
