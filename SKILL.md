@@ -17,9 +17,15 @@ in chat, and they can see what you are doing without asking. A board only
 helps if it is current: a question asked only in chat, or a job left at
 "working" after it finished, breaks that trust.
 
-Find the configured board first. For a local database or a loopback board URL,
-follow the CLI workflow in `references/local-board.md`. For a new board, offer
-the local workspace. For an existing claude.ai URL, use the artifact workflow below.
+A local pickup hook, a Work Board direction in T3 Code, or setup instructions
+copied from a linked session identify its board database and owner ID. Use that
+database and owner for new decision cards, follow-up replies, and answer pickup
+in this session. This local destination takes priority over a saved artifact URL.
+Post each decision once. Follow the CLI workflow in `references/local-board.md`.
+
+For a session without a local destination, find its configured board first.
+Use the local CLI for a database or loopback board URL. For a new board, offer
+the local workspace. For a configured claude.ai URL, use the artifact workflow below.
 
 For a new local board, offer **Import sessions** to link existing sessions across harnesses. T3 Code starts with its active and pinned threads. Use **New** to create a card or start a session with optional model settings. The user can archive or restore a session from its details. When a pickup hook supplies a database path and owner ID, use those values and the session’s registered project. For manual setup, register the existing session with its native ID, harness, project, and a short title. Post its cards with that same owner ID. Supply the exact session link when available. Check `directions --owner SESSION_ID` during pickup. Acknowledge a direction when you receive it. See `references/local-board.md` for commands and link support.
 

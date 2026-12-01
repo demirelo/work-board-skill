@@ -10,6 +10,10 @@ Select individual sessions or use a project checkbox. The import adds their nati
 
 Choose **Enable** for each harness that should pick up work. On the next supported turn, the harness gives a linked session the skill path, the board database, its owner ID, and the number of pending items. **Pickup checked** appears after the hook runs. A queued direction shows **Received** only when its owner acknowledges it. Follow any trust or reload prompt in the harness.
 
+After import, open **View linked sessions**. **Ask a session** drafts a request for its next decision. Choose a session, edit the request, and send it. Select its name to read a reply under **Directions**. Answer its decision card in **Inbox**.
+
+**How sessions post here** shows which apps have pickup configured. On the next turn in each linked session, the hook supplies the posting command for this database, project, and session ID. That local destination takes priority over a saved artifact URL. For a linked T3 Code thread, **Send to T3 Code** delivers the same instructions. For a session with access to this computer but no pickup hook, expand **Get instructions for one session**, choose the session, and paste the instructions into its chat.
+
 | Harness | Local discovery | Pickup event and user settings |
 | --- | --- | --- |
 | Codex | Local thread database or session index | `UserPromptSubmit` in `~/.codex/hooks.json`. Review and trust the hook in `/hooks`. [Codex hooks](https://developers.openai.com/codex/hooks) |
@@ -218,6 +222,6 @@ Only connect sources the user selected. See `references/local-board.md`.
 - Update a job with `job ID --version N` and JSON on stdin. Use version 0
   to create it. Include lastChange on every update. When the destination
   or requested action is unclear, ask the user on a new decision card.
-- Use one active owner per task. For an existing artifact URL, use the
-  ArtifactData workflow in `SKILL.md`. Local and artifact deployments have separate
-  stores.
+- Use one active owner per task. A linked local session uses its assigned
+  database for new questions. For a session configured to use an artifact,
+  follow the ArtifactData workflow in `SKILL.md`.

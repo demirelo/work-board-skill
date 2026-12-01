@@ -145,7 +145,16 @@ function detailBits(item) {
   if (item.saved) bits.push('<span title="Saved">' + icon("bookmark") + "</span>");
   return bits.join("");
 }
-export function sessionLink(session) {
+export function sessionChoices(sessions) {
+  const labels = sessions.map((s) => s.label + " · " + harnessName(s) + " · " + s.project);
+  return Object.fromEntries(
+    sessions.map((s, i) => [
+      s.id,
+      labels.indexOf(labels[i]) === labels.lastIndexOf(labels[i]) ? labels[i] : labels[i] + " · " + s.id,
+    ]),
+  );
+}
+export function sessionLink(session, label = "") {
   if (!session?.url) return "";
   const external = session.url.startsWith("https:");
   return (
@@ -153,9 +162,11 @@ export function sessionLink(session) {
     esc(session.url) +
     '" ' +
     (external ? 'target="_blank" rel="noopener noreferrer"' : "") +
-    ' aria-label="Open session in ' +
-    esc(harnessName(session)) +
-    '">Open session <span aria-hidden="true">↗</span></a>'
+    ' aria-label="' +
+    esc(label || "Open session in " + harnessName(session)) +
+    '">' +
+    esc(label || "Open session") +
+    ' <span aria-hidden="true">↗</span></a>'
   );
 }
 export function sessionAction(session) {

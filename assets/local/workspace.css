@@ -988,6 +988,117 @@ tbody tr:last-child td {
   font-size: 17px;
   letter-spacing: -0.025em;
 }
+.session-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.session-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 14px;
+  padding: 14px 12px 14px 18px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.guide-copy {
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+}
+.guide-copy h3 {
+  font-size: 15px;
+  letter-spacing: -0.015em;
+}
+.guide-copy p,
+.session-detail > .pickup-hint {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.guide-help {
+  font-size: 12px;
+}
+.guide-copy .guide-help {
+  min-height: 24px;
+  padding: 0;
+}
+.posting-help,
+.posting-help section,
+.posting-manual[open] > label {
+  display: grid;
+  gap: 5px;
+}
+.posting-help {
+  gap: 16px;
+  font-size: 14px;
+}
+.posting-help h3 {
+  font-size: 14px;
+}
+.posting-help section p,
+.posting-manual summary {
+  color: var(--muted);
+}
+.posting-manual {
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.posting-manual summary {
+  cursor: pointer;
+}
+.posting-manual > :not(summary) {
+  margin-top: 8px;
+}
+.posting-manual select,
+.posting-manual textarea {
+  width: 100%;
+  min-width: 0;
+}
+.posting-manual small {
+  display: block;
+}
+.guide-action > a.open-session {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.guide-hide {
+  align-self: start;
+  width: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.session-detail > .pickup-hint {
+  margin-bottom: 14px;
+}
+@media (max-width: 760px) {
+  .session-guide {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 12px;
+  }
+  .guide-action {
+    grid-row: 2;
+  }
+  .guide-hide {
+    grid-area: 1 / 2;
+  }
+}
 .sessions-list {
   border: 1px solid var(--line);
   border-radius: 8px;

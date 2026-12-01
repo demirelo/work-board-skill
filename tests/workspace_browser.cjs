@@ -147,6 +147,12 @@ module.exports = async function workspaceBrowser(browser, url, cli) {
     assert.ok(await page.locator("body.compact").count());
     await launch("Expand sidebar").click();
     await page.locator('[data-nav="sessions"]').click();
+    const guide = page.getByRole("complementary", { name: "Session guide" });
+    await guide.getByRole("button", { name: "Review card" }).click();
+    await drawer.getByRole("heading", { name: "Review checkout?" }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("project"), project);
+    await closeDrawer();
+    await page.locator('[data-nav="sessions"]').click();
     const sessionRow = page.locator(".sessions-list article").filter({ hasText: "Checkout" });
     await sessionRow.getByRole("button", { name: "Send direction" }).click();
     assert.equal(await menu.getByLabel("To session").inputValue(), owner);

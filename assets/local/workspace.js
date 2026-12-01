@@ -13,10 +13,19 @@ import {
   rows,
   decisionInbox,
   sessionAction,
+  sessionChoices,
 } from "./items.js";
 import { ItemDrawer } from "./item-drawer.js";
 import { makeImporter } from "./session-import.js";
 import { sessionActions, readyToArchive } from "./session-actions.js";
+import {
+  latestDirection,
+  sessionGuide,
+  pickupHint,
+  usesLocalPickup,
+  deliveryHelp,
+  showPostingHelp,
+} from "./session-guide.js";
 
 const $ = (id) => document.getElementById(id);
 const titles = {
@@ -71,10 +80,11 @@ const importer = makeImporter({
       project = "";
       remember("project", "");
     }
-    route("sessions");
+    viewSessions("active");
   },
 });
 let startImport = params.get("setup") === "import";
+let guideHidden = saved("hideSessionGuide") === "1";
 let sessionTab = params.get("sessionState") === "archived" ? "archived" : "active";
 function viewSessions(tab = "active") {
   sessionTab = tab;
@@ -316,19 +326,32 @@ function render() {
     auxURL = "";
     const waitingItems = waiting();
     const firstRun = !project && !data.sessions.length && !data.cards.length && !data.tasks.length;
-    root.innerHTML = waitingItems.length
-      ? decisionInbox(waitingItems, project)
-      : blank(
-          firstRun ? "Bring your sessions into Work Board" : "You’re all caught up",
-          firstRun
-            ? "Choose the sessions you want to steer from this inbox."
-            : project
-              ? "No open decisions for " + project + "."
-              : "New decisions from your sessions will appear here.",
-          !project && !data.sessions.length
-            ? '<button class="primary" data-import>Import sessions</button>'
-            : "",
-        );
+    const linked = data.sessions.filter((s) => !s.archivedAt && (!project || s.project === project));
+    const firstDecision = linked.length && !data.cards.some((c) => !project || c.project === project);
+    const hasDirection = firstDecision && latestDirection(linked, data.directions);
+    if (waitingItems.length) root.innerHTML = decisionInbox(waitingItems, project);
+    else if (firstDecision)
+      root.innerHTML = blank(
+        "No decisions yet",
+        hasDirection
+          ? "Check your direction in Sessions. Decision cards will appear here."
+          : "Ask a linked session for the next decision it needs from you. Its card will appear here.",
+        hasDirection
+          ? "<button data-view-linked>View linked sessions</button>"
+          : '<button class="primary" data-ask-session>Ask a session</button>',
+      );
+    else
+      root.innerHTML = blank(
+        firstRun ? "Bring your sessions into Work Board" : "You’re all caught up",
+        firstRun
+          ? "Choose the sessions you want to steer from this inbox."
+          : project
+            ? "No open decisions for " + project + "."
+            : "New decisions from your sessions will appear here.",
+        !project && !data.sessions.length
+          ? '<button class="primary" data-import>Import sessions</button>'
+          : "",
+      );
   } else if (canvasViews.has(view)) {
     auxURL = "";
     const matches = visibleItems(items, { view, project, status: stage, rank, sort });
@@ -399,9 +422,22 @@ function render() {
             .join("") +
           "</div>"
         : "";
+    const canGuide = sessionTab === "active" && group.length > 0;
     root.innerHTML =
-      '<div class="section-head"><h2>Linked sessions</h2><div class="session-tools"><button class="plain" data-pickup>Pickup settings</button><button data-link>Link manually</button><button class="primary" data-import>Import sessions</button></div></div>' +
+      '<div class="section-head"><div class="session-heading"><h2>Linked sessions</h2>' +
+      (canGuide && guideHidden ? '<button class="plain" data-show-guide>Show guide</button>' : "") +
+      '</div><div class="session-tools"><button class="plain" data-pickup>Pickup settings</button><button data-link>Link manually</button><button ' +
+      (canGuide && !guideHidden ? "" : 'class="primary" ') +
+      "data-import>Import sessions</button></div></div>" +
       tabs +
+      (canGuide && !guideHidden
+        ? sessionGuide(
+            group,
+            latestDirection(group, data.directions),
+            waiting().find((i) => group.some((s) => s.id === i.card.sessionId)),
+            data.mode === "demo",
+          )
+        : "") +
       (group.length
         ? '<div class="sessions-list">' +
           group
@@ -858,6 +894,7 @@ function showSession(id, open = true) {
       ? '<button data-restore-harness="' + esc(s.id) + '">Restore in ' + esc(harnessName(s)) + "</button>"
       : "") +
     "</div>" +
+    pickupHint(s, msgs[0], data.mode === "demo") +
     (msgs.length
       ? '<h3>Directions</h3><ol class="comments">' +
         msgs
@@ -886,12 +923,19 @@ function showSession(id, open = true) {
           .join("") +
         "</ol>"
       : "") +
+    (s.archivedAt
+      ? ""
+      : '<button class="plain guide-help" data-posting-help="' +
+        esc(s.id) +
+        '">How sessions post here</button>') +
     "</div>";
   if (open) showMenu(s.label, content);
   else $("menu-body").innerHTML = content;
   sessionDialog = id;
 }
-function directionForm(owner = "") {
+const decisionRequest =
+  "Use this local Work Board for this session’s decision questions. What decision do you need from me next? Post a card in Inbox with your options and recommendation. If you can keep going, reply here with your next step.";
+function directionForm(owner = "", draft = "") {
   const sessions = data.sessions.filter(
     (s) => !s.archivedAt && (!project || s.project === project || s.id === owner),
   );
@@ -907,36 +951,43 @@ function directionForm(owner = "") {
     return;
   }
   const token = crypto.randomUUID();
-  const labels = sessions.map((s) => s.label + " · " + harnessName(s) + " · " + s.project);
-  const choices = Object.fromEntries(
-    sessions.map((s, i) => [
-      s.id,
-      labels.indexOf(labels[i]) === labels.lastIndexOf(labels[i]) ? labels[i] : labels[i] + " · " + s.id,
-    ]),
-  );
+  const choices = sessionChoices(sessions);
   const selectedOwner = owner || (sessions.length === 1 ? sessions[0].id : "");
   const recipients = selectBox(
     "owner",
     selectedOwner ? choices : { "": "Choose a session", ...choices },
     selectedOwner,
-  ).replace("<select ", "<select required ");
+  ).replace("<select ", selectedOwner ? "<select required " : "<select required autofocus ");
   showMenu(
-    "Send direction",
+    draft ? "Ask for a decision card" : "Send direction",
     '<form id="direction-form" class="edit-form"><label>To session' +
       recipients +
-      '</label><label>Direction<textarea name="text" placeholder="What should this session do next?" required maxlength="8000" autofocus></textarea></label><small data-delivery>The session can acknowledge this message when it checks Work Board.</small><small role="status"></small><button class="primary" type="submit">Queue direction</button></form>',
+      '</label><label>Direction<textarea name="text" rows="4" placeholder="What should this session do next?" required maxlength="8000"' +
+      (selectedOwner ? " autofocus" : "") +
+      '></textarea></label><small data-delivery aria-live="polite"></small><small role="status"></small><button class="primary" type="submit">Queue direction</button></form>',
   );
   const form = $("direction-form");
-  const direct = () =>
-    data.mode !== "demo" && sessions.find((s) => s.id === form.elements.owner.value)?.canSend === true;
+  form.elements.text.value = draft;
+  const demo = data.mode === "demo";
+  let connections;
+  const recipient = () => sessions.find((s) => s.id === form.elements.owner.value);
+  const direct = () => !demo && recipient()?.canSend === true;
   const label = () => {
     form.querySelector('[type="submit"]').textContent = direct() ? "Send to T3 Code" : "Queue direction";
-    form.querySelector("[data-delivery]").textContent = direct()
-      ? "T3 Code queues this message in the selected thread."
-      : "The session can acknowledge this message when it checks Work Board.";
+    form.querySelector("[data-delivery]").textContent = deliveryHelp(recipient(), connections, demo);
   };
   label();
   form.elements.owner.onchange = label;
+  if (!demo && sessions.some(usesLocalPickup)) {
+    api("/api/import/pickup", {})
+      .then((info) => {
+        if (form.isConnected && menu.open) {
+          connections = info.connections;
+          label();
+        }
+      })
+      .catch(() => {}); // The manual pickup instructions also work when settings are unavailable.
+  }
   submitForm("direction-form", async (v) => {
     const result = await api("/api/direction", { ...v, requestId: token, native: direct() });
     closeMenu();
@@ -1025,7 +1076,24 @@ document.addEventListener("click", (e) => {
     stage = "";
     rank = "";
     render();
-  } else if (b.dataset.session) showSession(b.dataset.session);
+  } else if (b.hasAttribute("data-hide-guide") || b.hasAttribute("data-show-guide")) {
+    const hide = b.hasAttribute("data-hide-guide");
+    guideHidden = hide;
+    remember("hideSessionGuide", hide ? "1" : "0");
+    render();
+    root.querySelector(hide ? "[data-show-guide]" : ".guide-action > *")?.focus();
+  } else if (b.hasAttribute("data-posting-help")) {
+    showPostingHelp({
+      sessions: data.sessions.filter((s) => !s.archivedAt && (!project || s.project === project)),
+      demo: data.mode === "demo",
+      owner: b.dataset.postingHelp,
+      api,
+      showMenu,
+    });
+  } else if (b.hasAttribute("data-view-linked")) viewSessions("active");
+  else if (b.hasAttribute("data-ask-session")) directionForm("", decisionRequest);
+  else if (b.dataset.guideCard) route("inbox", b.dataset.guideCard);
+  else if (b.dataset.session) showSession(b.dataset.session);
   else if (b.dataset.direction) directionForm(b.dataset.direction);
   else if (b.hasAttribute("data-new-card")) actions.card();
   else if (b.hasAttribute("data-new-session")) actions.start();

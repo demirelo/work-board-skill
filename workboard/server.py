@@ -42,6 +42,7 @@ FILES = {
     "/items.js": ("items.js", "text/javascript"),
     "/item-drawer.js": ("item-drawer.js", "text/javascript"),
     "/session-actions.js": ("session-actions.js", "text/javascript"),
+    "/session-guide.js": ("session-guide.js", "text/javascript"),
     "/session-import.js": ("session-import.js", "text/javascript"),
     "/workspace.js": ("workspace.js", "text/javascript"),
     "/workspace.css": ("workspace.css", "text/css"),
@@ -308,6 +309,10 @@ class Handler(BaseHTTPRequestHandler):
                         data["project"],
                         data.get("url"),
                     )
+                elif self.path == "/api/session/instructions":
+                    if self.server.mode == "demo":
+                        raise ValueError("Open a personal board to connect a session.")
+                    result = {"instructions": steering.posting_instructions(db, path, data["owner"])}
                 elif self.path == "/api/session/options":
                     result = launch.catalog(db, self.server.mode == "demo")
                 elif self.path == "/api/session/start":

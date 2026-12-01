@@ -294,7 +294,7 @@ def can_send(owner, link, root=None):
 
 def deliver(db, board, record, kind):
     """Hand an explicit user message to T3 once. The owner acknowledges it separately."""
-    from . import store
+    from . import steering, store
 
     owner = record["owner"]
     target = db.execute(
@@ -334,6 +334,13 @@ def deliver(db, board, record, kind):
         + ("acknowledgment" if kind == "direction" else "answer")
         + " on the board with this command:\n"
         + command
+        + (
+            "\nFor a written reply, append --reply followed by your reply in quotes."
+            if kind == "direction"
+            else ""
+        )
+        + "\n\n"
+        + steering.posting_instructions(db, board, owner)
     )
     try:
         result = subprocess.run(

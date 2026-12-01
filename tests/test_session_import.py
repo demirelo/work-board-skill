@@ -328,7 +328,7 @@ class SessionImportTest(unittest.TestCase):
                     else resp["hookSpecificOutput"]["additionalContext"]
                 )
                 self.assertIn(owner, message)
-                self.assertIn(str(self.path), message)
+                self.assertIn(steering.posting_instructions(self.db, self.path, owner), message)
                 self.assertEqual(self.fire(h, owner, folder), {})
                 sent = steering.send(
                     self.db, {"owner": owner, "requestId": new_id(), "text": "PRIVATE DIRECTION"}
@@ -347,6 +347,46 @@ class SessionImportTest(unittest.TestCase):
                 self.assertEqual(steering.pending(self.db, owner)[0]["id"], sent["id"])
                 self.assertEqual(store.read(self.db, "cards", card)["status"], "open")
                 self.assertEqual(self.fire(h, owner, folder), {})
+
+    def test_existing_link_gets_local_posting_command_once_and_posts_owned_card(self):
+        owner = new_id()
+        project = "-Sam's project"
+        discussion.register(self.db, owner, "codex", "Review", project)
+        self.db.execute(
+            "INSERT INTO session_imports(owner,folder,observedAt,pickupAt,signature) VALUES(?,?,?,?,?)",
+            (owner, str(self.home), store.timestamp(), store.timestamp(), "older-signature"),
+        )
+        context = self.fire("codex", owner, str(self.home))["hookSpecificOutput"][
+            "additionalContext"
+        ]
+        instructions = steering.posting_instructions(self.db, self.path, owner)
+        self.assertIn(instructions, context)
+        self.assertIn("takes priority over a saved Claude artifact", instructions)
+        self.assertEqual(self.fire("codex", owner, str(self.home)), {})
+        command = next(line for line in instructions.splitlines() if line.startswith("cd "))
+        event = {
+            "source": "Test",
+            "eventId": "release-date",
+            "kind": "decision",
+            "title": "Which date?",
+            "question": "Which date?",
+            "options": ["Monday", "Tuesday"],
+        }
+        for _ in range(2):
+            subprocess.run(
+                ["/bin/sh", "-c", command],
+                input=json.dumps(event),
+                text=True,
+                capture_output=True,
+                check=True,
+                cwd=self.home,
+            )
+        (card,) = store.state(self.db)["cards"]
+        self.assertEqual(
+            (card["sessionId"], card["project"], card["view"]), (owner, project, "inbox")
+        )
+        with self.assertRaisesRegex(ValueError, "linked session"):
+            steering.posting_instructions(self.db, self.path, new_id())
 
     def test_follow_respects_skipped_ids_exact_folder_harness_and_stop(self):
         source = onboarding.sample_scan()["sessions"][0]

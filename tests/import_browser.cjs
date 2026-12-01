@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { spawn, execSync } = require("node:child_process");
+const { spawn, execSync, execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
@@ -104,6 +104,66 @@ module.exports = async function importBrowser(browser, root) {
     await dialog.waitFor({ state: "hidden" });
     assert.equal((await state()).sessions.length, 2);
     assert.ok(!page.url().includes("setup=import"));
+    const guide = page.getByRole("complementary", { name: "Session guide" });
+    await guide.getByText("Ask for a decision card").waitFor();
+    await btn("Hide session guide").click();
+    assert.equal(await btn("Show guide").evaluate((b) => b === document.activeElement), true);
+    await page.reload();
+    await btn("Show guide").press("Enter");
+    const ask = btn("Ask a session");
+    assert.equal(await ask.evaluate((b) => b === document.activeElement), true);
+    for (const width of [320, 390, 1190]) {
+      await page.setViewportSize({ width, height: 820 });
+      assert.ok(await guide.evaluate((g) => g.scrollWidth <= g.clientWidth + 1));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    }
+    await guide.getByRole("button", { name: "How sessions post here" }).click();
+    await dialog.getByText("Open Pickup settings to set up Claude Code.").waitFor();
+    await dialog.getByText("Get instructions for one session").click();
+    const owner = records[0].sessionId;
+    await dialog.getByRole("combobox", { name: "Session", exact: true }).selectOption(owner);
+    const setup = dialog.getByLabel("Local posting instructions");
+    await setup.waitFor();
+    assert.ok((await setup.inputValue()).includes("--owner=" + owner + " --project=Atlas"));
+    assert.ok((await setup.inputValue()).includes("board.sqlite3"));
+    await page.keyboard.press("Escape");
+    await page.goto(url + "/#inbox");
+    await ask.click();
+    const recipient = dialog.getByLabel("To session");
+    assert.equal(await recipient.inputValue(), "");
+    assert.ok(await recipient.evaluate((s) => s === document.activeElement));
+    await recipient.selectOption(owner);
+    await dialog.getByText(/then enable Claude Code in Pickup settings/).waitFor();
+    const draft = dialog.getByLabel("Direction", { exact: true });
+    assert.ok((await draft.inputValue()).includes("this local Work Board"));
+    assert.deepEqual((await state()).directions, []);
+    await draft.fill("Which launch decision do you need?");
+    await btn("Queue direction").click();
+    await dialog.getByText(/send “Check the local Work Board.”/).waitFor();
+    const [queued] = (await state()).directions;
+    assert.equal(queued.owner, owner);
+    assert.equal(queued.text, "Which launch decision do you need?");
+    await page.keyboard.press("Escape");
+    await btn("View linked sessions").click();
+    await guide.getByText("Ask the session to pick up your direction").waitFor();
+    await guide.getByRole("button", { name: "View direction" }).click();
+    await dialog.getByText(queued.text).waitFor();
+    await page.keyboard.press("Escape");
+    const ack = [
+      "-m",
+      "workboard",
+      "--db",
+      join(home, "board.sqlite3"),
+      "direction-ack",
+      queued.id,
+      "--owner",
+      owner,
+    ];
+    execFileSync("python3", ack, { cwd: root, env });
+    await guide.getByText("Your session picked up the direction").waitFor({ timeout: 8000 });
+    execFileSync("python3", [...ack, "--reply", "The release date is set."], { cwd: root, env });
+    await guide.getByRole("button", { name: "Read reply" }).click({ timeout: 8000 });
+    await dialog.getByText("The release date is set.", { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log(
       "Passed first-run import, project and activity filters, exact-owner pickup, skipped sessions, folder following, native settings, and mobile layout.",

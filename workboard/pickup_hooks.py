@@ -12,7 +12,7 @@ import threading
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import discovery, onboarding, session_links, store
+from . import discovery, onboarding, session_links, steering, store
 
 ROOT = Path(__file__).resolve().parents[1]
 EVENTS = {
@@ -305,7 +305,10 @@ def context(db, db_path, harness, event):
             ).fetchone()
         ):
             return {}
-        signature = store.digest([questions, directions, sorted(ready)])
+        # Deliver the local destination once to sessions linked before this routing instruction.
+        route_prefix = "local-inbox-v1:"
+        needs_setup = not (previous["signature"] or "").startswith(route_prefix)
+        signature = route_prefix + store.digest([questions, directions, sorted(ready)])
         last = store.parse_time(previous["pickupAt"])
         away = (store.now() - last).total_seconds() if last else float("inf")
         returning = away >= 6 * 60 * 60
@@ -317,7 +320,7 @@ def context(db, db_path, harness, event):
             "UPDATE session_imports SET signature=?,pickupAt=? WHERE owner=?",
             (signature, stamp, id_),
         )
-        if previous["signature"] and not returning and not (questions or directions or ready):
+        if not needs_setup and not returning and not (questions or directions or ready):
             return {}
         # Hand the agent a local command, never source messages or user-authored direction text in hook context.
         args = [sys.executable, "-m", "workboard", "--db", str(db_path)]
@@ -325,7 +328,7 @@ def context(db, db_path, harness, event):
         message = (
             f"This session is linked to Work Board. Read the Work Board skill at {ROOT / 'SKILL.md'}. "
             f"Run commands from {ROOT}. Use {cmd} with this session's owner ID {id_}. "
-            "Post a card with ingest only when the user needs to make a decision. Use the registered project from the sessions command. "
+            f"{steering.posting_instructions(db, db_path, id_)}\n"
             f"Pending for this owner: {len(questions)} questions, {len(directions)} directions, {len(ready)} approved decisions. "
             f"Read questions --owner {id_}, directions --owner {id_}, or next --owner {id_} as needed. "
             "Answer questions with reply. Acknowledge received directions with direction-ack. Follow normal approval and pickup rules."

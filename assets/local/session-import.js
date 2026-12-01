@@ -340,8 +340,8 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
         (info.demo
           ? "The demo uses sample sessions. Open a personal board to enable pickup."
           : result?.harnesses.includes("t3") && result.harnesses.length === 1
-            ? "Open the linked thread or send a direction from Sessions."
-            : "Enable pickup once per harness. Linked sessions can then read board questions and directions on their next turn.") +
+            ? "Open Sessions to ask a T3 Code thread for a decision card."
+            : "Enable pickup for each app you use. When you send a message in a linked session, it can check Work Board for requests.") +
         "</p>" +
         ordered
           .map(
@@ -392,6 +392,9 @@ export function makeImporter({ api, showMenu, closeMenu, refresh, openSessions }
               )
               .join("") +
             "</details>"
+          : "") +
+        (imported && !info.demo
+          ? '<p class="import-note">Select <strong>View linked sessions</strong> to ask for a decision card.</p>'
           : "") +
         '<p role="alert"></p><div class="import-actions"><button class="plain" data-import>Import sessions</button><button class="primary" data-finish>' +
         (imported ? "View linked sessions" : "Done") +

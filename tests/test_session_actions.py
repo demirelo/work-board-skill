@@ -441,7 +441,11 @@ class SessionActionsTest(unittest.TestCase):
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0][-2:], [owner, "-"])
             self.assertIn(msg["id"], run.call_args.kwargs["input"])
-            self.assertIn(str(self.board), run.call_args.kwargs["input"])
+            self.assertIn(
+                steering.posting_instructions(self.db, self.board, owner),
+                run.call_args.kwargs["input"],
+            )
+            self.assertIn("--reply", run.call_args.kwargs["input"])
             self.assertIsNone(store.state(self.db)["directions"][0]["receivedAt"])
             self.assertEqual(store.state(self.db)["directions"][0]["nativeDelivery"], "sent")
             (self.userdata / "environment-id").write_text("remote")
