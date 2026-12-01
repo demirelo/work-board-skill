@@ -1,0 +1,98 @@
+[
+  {
+    "source": "Slack",
+    "eventId": "launch-note-v2",
+    "project": "Northstar",
+    "title": "Launch note for Thursday",
+    "question": "Approve the launch note?",
+    "priority": "now",
+    "reason": "Maya needs a decision before she schedules the release.",
+    "blocks": "Thursday’s launch note",
+    "sender": "Maya Chen · #launch",
+    "destination": "#launch · Northstar",
+    "thread": "launch-note-v2",
+    "body": "The release is ready for Thursday. Can you confirm the wording for the launch note before I schedule it?",
+    "evidenceQuote": "Can you confirm the wording for the launch note before I schedule it?",
+    "draft": "We’re ready for Thursday. Please lead with the new review flow and keep the setup steps in the first paragraph.",
+    "options": ["Approve draft"]
+  },
+  {
+    "source": "Slack",
+    "eventId": "launch-note-help-link",
+    "project": "Northstar",
+    "title": "Help link for the launch note",
+    "question": "Include the help link?",
+    "priority": "today",
+    "reason": "The support team needs a decision before the note goes out.",
+    "sender": "Leo Park · #launch",
+    "destination": "#launch · Northstar",
+    "thread": "launch-note-v2",
+    "body": "Support has finished the new setup guide. Should we link it in the launch note?",
+    "options": [
+      {"label": "Include the link", "detail": "Give readers a direct path to the setup guide."},
+      {"label": "Keep the note short", "detail": "Leave the guide for the follow-up email."}
+    ],
+    "recommendFirst": true
+  },
+  {
+    "source": "GitHub",
+    "eventId": "atlas-184",
+    "project": "Atlas",
+    "title": "Review the checkout fix",
+    "question": "Review the checkout fix?",
+    "priority": "now",
+    "reason": "A failing checkout check blocks the release.",
+    "sender": "Atlas · pull request #184",
+    "destination": "Atlas · PR #184",
+    "body": "The fix for the checkout timeout is ready. CI passed on the last commit. Please choose the next step.",
+    "blocks": "The Atlas checkout release",
+    "recommendFirst": true,
+    "options": [
+      {"label": "Request a final review", "detail": "Ask a second engineer to check the fix."},
+      {"label": "Run another test", "detail": "Keep the release on hold for one more checkout test."}
+    ]
+  },
+  {
+    "source": "Email",
+    "eventId": "sam-walkthrough",
+    "project": "Studio",
+    "title": "Partner walkthrough",
+    "question": "Reply to the walkthrough request?",
+    "priority": "today",
+    "sender": "Sam Rivera",
+    "destination": "sam@example.com",
+    "body": "Could you walk us through the proposed timeline before we share it with the rest of the team?",
+    "draft": "Happy to walk through the timeline. Which day works for your team?",
+    "options": [
+      "Approve draft"
+    ],
+    "reason": "Sam asked for a reply before sharing the timeline."
+  },
+  {
+    "source": "Calendar",
+    "eventId": "design-review",
+    "project": "Northstar",
+    "title": "Design review invitation",
+    "question": "Join the design review?",
+    "priority": "today",
+    "sender": "Design team",
+    "destination": "Design review · invitation",
+    "body": "The team invited you to the next review of the navigation update.",
+    "options": [
+      "Accept invitation",
+      "Decline invitation"
+    ],
+    "reason": "The organizer needs your RSVP."
+  },
+  {
+    "source": "GitHub",
+    "eventId": "build-summary",
+    "project": "Atlas",
+    "title": "Nightly checks passed",
+    "kind": "fyi",
+    "priority": "later",
+    "sender": "Atlas CI",
+    "body": "All 38 checks passed. The preview build is available.",
+    "reason": "The checks passed. No action requested."
+  }
+]

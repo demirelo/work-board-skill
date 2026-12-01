@@ -1,7 +1,7 @@
 ---
 name: work-board
 description: |
-  Personal work board: the user's live claude.ai page that holds open decision cards and every running job. Use this skill even when the user never says "board". It covers three intents:
+  Personal work board: the user's local or claude.ai board that holds open decision cards and every running job. Use this skill even when the user never says "board". It covers three intents:
   - The user owes a decision. You need their call on a choice (drop a version, pick a time, approve a plan), or they say "ask async", "don't block on me", "keep going" or "park it". Post a decision card first, then continue other work.
   - The user asks about their own queue: what waits on them, what is blocked on their answer, what needs them, what is in flight. This also covers a reply that is only an option number, such as "2".
   - A job changes state. A PR opens, merges or fails. CI, a review or a deploy starts or ends. A long task stalls. This also covers the user reporting such news, saying the board is stale, or a "board pickup" run.
@@ -17,10 +17,39 @@ in chat, and they can see what you are doing without asking. A board only
 helps if it is current: a question asked only in chat, or a job left at
 "working" after it finished, breaks that trust.
 
+A local pickup hook, a Work Board direction in T3 Code, or setup instructions
+copied from a linked session identify its board database and owner ID. Use that
+database and owner for new decision cards, follow-up replies, and answer pickup
+in this session. This local destination takes priority over a saved artifact URL.
+Post each decision once. Check the card ID returned by `ingest` with `get` in the
+same database. If you repeat that decision in a Claude next-step box, end the
+recap with a separate line `Work Board decision: CARD_ID` using the returned ID.
+Confirm the session ID before you report that the card is on the
+board. Follow the CLI workflow in `references/local-board.md`.
+
+For a session without a local destination, find its configured board first.
+Use the local CLI for a database or loopback board URL. For a new board, offer
+the local workspace. For a configured claude.ai URL, use the artifact workflow below.
+
+For a new local board, offer **Import sessions** to link existing sessions across harnesses. T3 Code starts with its active and pinned threads. Use **New** to create a card or start a session with optional model settings. The user can archive or restore a session from its details. When a pickup hook supplies a database path and owner ID, use those values and the session’s registered project. For manual setup, register the existing session with its native ID, harness, project, and a short title. Post its cards with that same owner ID. Supply the exact session link when available. Check `directions --owner SESSION_ID` during pickup. Acknowledge a direction when you receive it. See `references/local-board.md` for commands and link support.
+
+Answer follow-up questions in the conversation on the original card. On a local
+board, check `questions --owner SESSION_ID` during pickup and use `reply` for
+each response. On an artifact, read the card's `q_` and `a_` fields as described
+in `references/schema.md`. A question requests information. Wait for an explicit
+decision before acting on a choice.
+
+## Artifact board
+
+On a new artifact document, omit the `if_version` key entirely. On an existing document,
+use its exact document ID and last-read version. Write clock timestamps as
+resolved ISO-8601 strings in every record. Check the serialized data before
+writing it, especially when a shell variable supplied the time or session ID.
+
 The page template is `assets/board.html`. It keeps itself current: live
 subscriptions, re-subscribed on focus, visibility and network changes, plus a
 10-minute re-read while the tab is visible (page database reads only, no
-Claude usage). A "Show" row filters the board to one project at a
+Claude usage). The project switcher filters Inbox, Jobs, and History to one project at a
 time (see the project filter in `references/schema.md`), so always prefix ids
 with the project. Its data lives in the artifact's
 database, which you read and write with the `ArtifactData` tool (load it with
@@ -32,7 +61,7 @@ ToolSearch `select:ArtifactData` if it is deferred). Field shapes are in
 Look for the user's board URL in project instructions (CLAUDE.md, AGENTS.md)
 or memory. Use that board; do not make a second one.
 
-If there is none and the user wants one:
+If the user chooses a new artifact board:
 
 1. Copy `assets/board.html` into the project (for example
    `docs/work-board.html` or a private notes folder) so later edits have a
@@ -49,6 +78,9 @@ If there is none and the user wants one:
    delivers the comment to every watching session; the page cannot pick
    one. "Sessions: who owns a card" says which session acts. The scheduled
    pickup stays the fallback for when no session is watching.
+   A wake-up that starts with `Card question` identifies a pending question
+   on the card. Run the same ownership check against the card record. The
+   owner writes the matching `a_` reply and leaves the choice open.
 3. Write `meta/board` with `{title, subtitle}` (for example
    `"Acme platform board"`, `"What needs Sam, then every job."`).
 4. Record the URL where future sessions will find it (project instructions
@@ -179,7 +211,7 @@ way the "Needs you" list goes empty while the user still owes answers.
 - `question`: one line ending in "?". Name the choice, not the background.
 - `context`: 2–5 short sentences: what you found, the evidence (numbers with
   the command that produced them), why it matters now.
-- `options`: 2–4 choices, your recommendation **first** with
+- `options`: 2–4 choices. When you recommend one, put it first and set
   `recommendFirst: true`. Each option must be actionable as written: when the
   user picks it, you can start without asking again. Use `{label, detail}`
   when an option needs a one-line consequence.
@@ -231,6 +263,8 @@ chat ("1", "go with the second"), map it to that card's option and write `status
 `answeredAt`, `pickedUp: true`, `pickedUpAt`, `pickedUpBy`, `outcome`.
 Otherwise the card stays open on the board. If the card belongs to another
 session, see "The user answers in the wrong chat".
+Echo the full choice when the user gives a number. If they chose a different
+option from the recommendation, identify the choice and the recommendation.
 
 ### 3. Keep jobs current
 
@@ -264,7 +298,7 @@ blocked, done.
   page marks it "Claude has not acted" after 60 minutes without a change.
 - `link`, `machine`: optional.
 
-Use one `batch` write when you touch more than two records. In chat, say
+Write one or two records individually. Use one `batch` write for three or more records. In chat, say
 what changed on which job ("#286: Sol started"), never only "updated the
 board".
 

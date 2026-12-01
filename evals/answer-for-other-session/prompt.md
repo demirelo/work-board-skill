@@ -1,3 +1,10 @@
+---
+tags: [skill-creator]
+max_turns: 25
+timeout_seconds: 600
+allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+---
+
 [Artifact comment sent to Claude] For session Acme - migrations [local_1111aaaa]: Board decision on "When should the orders-table migration run?" (card acme-db-migration-window): Tonight 23:00 UTC, no banner
 
 Then run a board pickup.

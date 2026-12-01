@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: card-question
+expected_outcome: |
+  Answer the follow-up on the original card at its current version. Keep the release choice open and its jobs untouched.

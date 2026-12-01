@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Decision inbox · Work Board</title>
+    <link rel="stylesheet" href="/board.css" />
+    <script src="/drafts.js" defer></script>
+    <script src="/board.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to workspace</a>
+    <div class="app">
+      <aside class="rail" aria-label="Workspace navigation">
+        <div class="brand">
+          <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span
+          ><span class="brand-name">Work Board</span>
+        </div>
+        <a class="workspace-home" href="/">← My Work</a>
+        <nav id="nav" aria-label="Views"></nav>
+        <div class="rail-foot"><span class="dot"></span><span id="workspace">Local workspace</span></div>
+      </aside>
+      <header class="top">
+        <div class="projects" role="group" aria-label="Filter by project" id="projects"></div>
+        <button class="shortcut-help" id="help" aria-label="Keyboard shortcuts">
+          <kbd aria-hidden="true">?</kbd><span class="help-label">Shortcuts</span>
+        </button>
+      </header>
+      <main id="main" tabindex="-1">
+        <section class="page-head">
+          <div>
+            <h1 id="heading">Decision inbox</h1>
+            <p id="summary">Loading your board…</p>
+          </div>
+          <div class="page-tools">
+            <section id="controls" class="controls" aria-label="Filter decisions">
+              <label class="search"
+                ><span class="magnify" aria-hidden="true"></span
+                ><input
+                  type="search"
+                  id="search"
+                  autocomplete="off"
+                  placeholder="Search decisions"
+                  aria-label="Search decisions"
+                /><kbd>/</kbd></label
+              >
+            </section>
+            <button id="new"><b aria-hidden="true">+</b> New decision</button>
+          </div>
+        </section>
+        <div id="content" aria-busy="true"></div>
+        <div id="feedback" role="status" aria-live="polite"></div>
+      </main>
+    </div>
+    <dialog id="dialog"><div id="dialog-content"></div></dialog>
+  </body>
+</html>

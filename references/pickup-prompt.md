@@ -5,7 +5,13 @@ Use this text for the recurring check. Replace `<BOARD_URL>`, `<SKILL_DIR>`
 card id prefix).
 
 ```
-Board pickup: query the work board <BOARD_URL>, collection "needs", where
+Board pickup: query <BOARD_URL> for needs cards with hasQuestions == true.
+For each card you own, read the conversation and reply to each q_<id> that
+has no a_<id>. Merge only a_<id> with {text, at, sessionId} at the current
+document version. On a version conflict, re-read the card before retrying.
+Keep the decision state intact. A follow-up question asks for information.
+
+Then query the work board <BOARD_URL>, collection "needs", where
 status == "answered" and pickedUp == false, with a new empty out_dir (mktemp -d; never
 reuse a folder). Then run
 python3 -I <SKILL_DIR>/scripts/board_route.py route --dir <out_dir>/needs
@@ -27,6 +33,6 @@ python3 -I <SKILL_DIR>/scripts/board_jobs.py lint --dir <out_dir>/jobs
 whose waitingOn starts with "Claude" and that is yours is your own next
 step: start it now or say why it waits. Always write the heartbeat
 meta/claude {checkedAt, note}: the note is at most 120 characters, says
-only what this pickup did, and replaces the old note (never append). If nothing was under "act" or "forward",
+only what this pickup did, and replaces the old note (never append). If you answered no questions and nothing was under "act" or "forward",
 reply only "board: nothing new".
 ```
