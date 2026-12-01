@@ -272,7 +272,7 @@ class SessionImportTest(unittest.TestCase):
                 self.assertFalse(pickup_hooks.configure(self.path, h, home=self.home)["configured"])
                 pickup_hooks.configure(self.path, h, True, self.home)
                 saved = path.read_bytes()
-                self.assertEqual(saved.count(b"session_pickup.py"), 1)
+                self.assertEqual(saved.count(b"session_pickup.py"), 2 if h == "claude" else 1)
                 pickup_hooks.configure(self.path, h, True, self.home)
                 self.assertEqual(saved, path.read_bytes())
                 self.assertEqual(path.stat().st_mode & 0o777, 0o640)
@@ -304,6 +304,112 @@ class SessionImportTest(unittest.TestCase):
             else {"hook_event_name": pickup_hooks.EVENTS[h], "session_id": id_, "cwd": folder}
         )
         return pickup_hooks.run(self.path, h, io.BytesIO(json.dumps({**event, **extra}).encode()))
+
+    def test_claude_hook_upgrade_and_partial_disable(self):
+        path = pickup_hooks.config_path("claude", self.home)
+        action = pickup_hooks.definition(self.path, "claude")
+        previous = {"hooks": {"UserPromptSubmit": [{"hooks": [action]}]}}
+        self.file(path, previous)
+        self.assertFalse(pickup_hooks.configure(self.path, "claude", home=self.home)["configured"])
+        pickup_hooks.configure(self.path, "claude", True, self.home)
+        upgraded = json.loads(path.read_bytes())["hooks"]
+        self.assertEqual(upgraded["UserPromptSubmit"], previous["hooks"]["UserPromptSubmit"])
+        self.assertEqual(
+            upgraded["PostToolUse"],
+            [{"matcher": "^mcp__ccd_turn__wrap_up$", "hooks": [action]}],
+        )
+        self.file(path, previous)
+        pickup_hooks.configure(self.path, "claude", False, self.home)
+        self.assertEqual(json.loads(path.read_bytes()), {"hooks": {}})
+
+    def test_native_next_step_creates_one_owned_decision_and_preserves_its_answer(self):
+        owner = new_id()
+        discussion.register(self.db, owner, "claude", "House review", "House")
+        event = {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__ccd_turn__wrap_up",
+            "tool_use_id": "toolu_first",
+            "tool_input": {
+                "ask": "Publish the weekly update?",
+                "recap": "The update covers this week.",
+                "actions": [{"label": "Publish"}, {"label": "Chat is enough"}],
+            },
+        }
+
+        def send(**changes):
+            return self.fire("claude", owner, "/different/current/folder", **{**event, **changes})
+
+        self.assertEqual(send(tool_input={"recap": "Status only"}), {})
+        self.assertEqual(send(agent_id="worker"), {})
+        self.assertEqual(send(transcript_path="/project/subagents/test.jsonl"), {})
+        self.assertEqual(send(hook_event_name="PostToolUseFailure"), {})
+        self.assertEqual(send(tool_response={"isError": True}), {})
+        self.assertEqual(send(tool_name="unrelated"), {})
+        self.assertEqual(self.fire("claude", new_id(), "/House", **event), {})
+        self.assertFalse(store.records(self.db, "cards"))
+        reply = send()
+        (card,) = store.records(self.db, "cards")
+        self.assertIn(card["id"], reply["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(
+            (card["status"], card["project"], card["sessionId"], card["session"]),
+            ("open", "House", owner, "House review"),
+        )
+        self.assertEqual([o["label"] for o in card["options"]], ["Publish", "Chat is enough"])
+        store.update_card(self.db, card["id"], 1, "approve", {"answer": "Chat is enough"})
+        self.assertEqual(reply, send())
+        self.assertEqual(store.records(self.db, "cards")[0]["answer"], "Chat is enough")
+        self.db.execute(
+            "INSERT INTO session_lifecycle(owner,archivedAt,version,nativeArchived) VALUES(?,?,1,0)",
+            (owner, store.timestamp()),
+        )
+        self.assertEqual(send(tool_use_id="toolu_archived"), {})
+        self.assertEqual(len(store.records(self.db, "cards")), 1)
+
+    def test_native_next_step_reuses_manual_card_and_distinguishes_a_new_question(self):
+        owner = new_id()
+        discussion.register(self.db, owner, "claude", "House review", "House")
+        posted = {
+            "eventId": "weekly",
+            "source": "Session",
+            "title": "Publish?",
+            "body": "Weekly update",
+            "options": ["Yes", "No"],
+        }
+        original, _ = intake.ingest(self.db, posted, "House", owner)
+
+        def send(tool, recap, ask):
+            return self.fire(
+                "claude",
+                owner,
+                "/House",
+                hook_event_name="PostToolUse",
+                tool_name="mcp__ccd_turn__wrap_up",
+                tool_use_id=tool,
+                tool_input={
+                    "ask": ask,
+                    "recap": recap,
+                    "actions": [{"label": "Yes"}, {"label": "No"}],
+                },
+            )
+
+        self.assertIn(
+            original,
+            send("toolu_a", "Weekly update", "Publish?")["hookSpecificOutput"]["additionalContext"],
+        )
+        self.assertIn(
+            original,
+            send("toolu_b", "Work Board decision: " + original, "Make a page?")[
+                "hookSpecificOutput"
+            ]["additionalContext"],
+        )
+        store.update_card(self.db, original, 1, "approve", {"answer": "No"})
+        self.assertIn(
+            original,
+            send("toolu_a", "Weekly update", "Publish?")["hookSpecificOutput"]["additionalContext"],
+        )
+        self.assertEqual(len(store.records(self.db, "cards")), 1)
+        send("toolu_c", "Different update. Previous item " + original, "Publish?")
+        self.assertEqual(len(store.records(self.db, "cards")), 2)
 
     def test_hook_bootstrap_and_new_work_reach_exact_owner(self):
         index, scan = self.preview()

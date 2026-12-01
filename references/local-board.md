@@ -10,6 +10,8 @@ Select individual sessions or use a project checkbox. The import adds their nati
 
 Choose **Enable** for each harness that should pick up work. On the next supported turn, the harness gives a linked session the skill path, the board database, its owner ID, and the number of pending items. **Pickup checked** appears after the hook runs. A queued direction shows **Received** only when its owner acknowledges it. Follow any trust or reload prompt in the harness.
 
+With Claude pickup enabled, an explicit question in the native next-step box also creates an Inbox card for its linked session. It includes the question, choices, and recap. A recap alone creates no card. If a session already posted the decision, it can put `Work Board decision: CARD_ID` on its own line in the recap to use that card. Answer on the board for normal owner pickup.
+
 After import, open **View linked sessions**. **Ask a session** drafts a request for its next decision. Choose a session, edit the request, and send it. Select its name to read a reply under **Directions**. Answer its decision card in **Inbox**.
 
 **How sessions post here** shows which apps have pickup configured. On the next turn in each linked session, the hook supplies the posting command for this database, project, and session ID. That local destination takes priority over a saved artifact URL. For a linked T3 Code thread, **Send to T3 Code** delivers the same instructions. For a session with access to this computer but no pickup hook, expand **Get instructions for one session**, choose the session, and paste the instructions into its chat.
@@ -17,7 +19,7 @@ After import, open **View linked sessions**. **Ask a session** drafts a request 
 | Harness | Local discovery | Pickup event and user settings |
 | --- | --- | --- |
 | Codex | Local thread database or session index | `UserPromptSubmit` in `~/.codex/hooks.json`. Review and trust the hook in `/hooks`. [Codex hooks](https://developers.openai.com/codex/hooks) |
-| Claude Code | Interactive session registry and project indexes or session filenames | `UserPromptSubmit` in `~/.claude/settings.json`. [Claude Code hooks](https://code.claude.com/docs/en/hooks) |
+| Claude Code | Interactive session registry and project indexes or session filenames | `UserPromptSubmit` checks for answers. `PostToolUse` captures next-step questions in `~/.claude/settings.json`. [Claude Code hooks](https://code.claude.com/docs/en/hooks) |
 | Antigravity | Conversation summary indexes for the app, CLI, and IDE | `PreInvocation` in `~/.gemini/config/hooks.json`. [Antigravity hooks](https://antigravity.google/docs/hooks) |
 | T3 Code | Active and pinned threads in the local T3 Code index. The preview excludes subagents, side chats, and workflow steps. | An explicit direction or owner question goes to the linked local thread through the T3 CLI. [T3 Code thread actions](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/outside-agents.md) |
 | Gemini CLI | Session file metadata in its project cache | `BeforeAgent` in `~/.gemini/settings.json`. [Gemini CLI hooks](https://geminicli.com/docs/hooks/reference/) |

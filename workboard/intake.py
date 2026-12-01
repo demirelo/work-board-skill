@@ -4,7 +4,7 @@ import json
 import mailbox
 import re
 import subprocess
-from contextlib import closing
+from contextlib import closing, nullcontext
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
@@ -271,7 +271,8 @@ def ingest(db, data, project, owner, runner=None, provider=None):
     )
     if provider in ("gmail", "slack") and event["destination"] and event["thread"]:
         card["replyProvider"] = provider
-    with store.transaction(db):
+    # A native question can also link its source receipt in the caller's transaction.
+    with nullcontext() if db.in_transaction else store.transaction(db):
         try:
             created = store.write(db, "cards", key, card, 0)
         except store.Conflict:

@@ -12,7 +12,7 @@ import threading
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import discovery, onboarding, session_links, steering, store
+from . import claude_questions, discovery, onboarding, session_links, steering, store
 
 ROOT = Path(__file__).resolve().parents[1]
 EVENTS = {
@@ -91,7 +91,15 @@ def patch_config(config, harness, db_path, enable):
             config[tag] = group
         if enable is False:
             config.pop(tag, None)
-    else:
+        return active
+
+    if harness == "gemini":
+        action = {**action, "name": tag}
+    events = [(event, None)]
+    if harness == "claude":
+        events.append(("PostToolUse", "^" + claude_questions.WRAP_UP + "$"))
+    active = []
+    for event, matcher in events:
         hooks = config.get("hooks", {})
         if not isinstance(hooks, dict) or not isinstance(hooks.get(event, []), list):
             raise ValueError("The harness uses a different hook format.")
@@ -100,16 +108,15 @@ def patch_config(config, harness, db_path, enable):
             not isinstance(item, dict) or not isinstance(item.get("hooks"), list) for item in items
         ):
             raise ValueError("This event uses custom hook settings. Review it in the harness.")
-        if harness == "gemini":
-            action = {**action, "name": tag}
-        group = {"hooks": [action]}
-        active = any(action in item["hooks"] for item in items)
-        if enable is True and not active:
+        matched = [i for i in items if i.get("matcher") == matcher and action in i["hooks"]]
+        active.append(bool(matched))
+        if enable is True and not matched:
+            group = {"matcher": matcher, "hooks": [action]} if matcher else {"hooks": [action]}
             config.setdefault("hooks", {}).setdefault(event, []).append(group)
-        if enable is False and active:
+        if enable is False and matched:
             result = []
             for item in items:
-                if action in item["hooks"]:
+                if item in matched:
                     remain = [h for h in item["hooks"] if h != action]
                     if remain:
                         result.append({**item, "hooks": remain})
@@ -119,7 +126,8 @@ def patch_config(config, harness, db_path, enable):
                 hooks[event] = result
             else:
                 hooks.pop(event, None)
-    return active
+    # A partial installation needs a write for either Enable or Disable.
+    return any(active) if enable is False else all(active)
 
 
 @contextmanager
@@ -213,7 +221,12 @@ def context(db, db_path, harness, event):
     native_event = (
         event.get("hookEventName") if harness == "antigravity" else event.get("hook_event_name")
     )
-    if not expected or native_event != expected:
+    closing_question = (
+        harness == "claude"
+        and native_event == "PostToolUse"
+        and event.get("tool_name") == claude_questions.WRAP_UP
+    )
+    if not expected or (native_event != expected and not closing_question):
         return {}
     id_ = event.get("conversationId") if harness == "antigravity" else event.get("session_id")
     if not isinstance(id_, str) or not session_links.native_id(id_):
@@ -223,6 +236,8 @@ def context(db, db_path, harness, event):
     transcript = event.get("transcript_path")
     if isinstance(transcript, str) and "subagents" in Path(transcript).parts:
         return {}
+    if closing_question:
+        return claude_questions.capture(db, id_, event)
     folder = discovery.local_folder(event.get("cwd"))
     if not folder and harness == "antigravity":
         paths = event.get("workspacePaths")
@@ -326,7 +341,9 @@ def context(db, db_path, harness, event):
                 "This chat uses the local Work Board even when older instructions name a Claude artifact. "
                 f"Post new decisions as JSON on stdin with:\n{steering.posting_command(db, db_path, id_)}\n"
                 "Verify the returned card ID with get in this database before reporting it posted. "
-                "Read this session's answers from the same board."
+                "Read this session's answers from the same board. If you repeat an existing board "
+                "decision in the native next-step box, end the recap with a separate line: "
+                "Work Board decision: CARD_ID"
             )
             return {"hookSpecificOutput": {"hookEventName": expected, "additionalContext": reminder}}
         # Hand the agent a local command, never source messages or user-authored direction text in hook context.
@@ -360,4 +377,6 @@ def run(path, harness, stream):
         )
     ) as db:
         db.row_factory = sqlite3.Row
+        if harness == "claude" and event.get("hook_event_name") == "PostToolUse":
+            db.execute("PRAGMA busy_timeout=5000")
         return context(db, path, harness, event)

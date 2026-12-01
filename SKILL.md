@@ -22,7 +22,9 @@ copied from a linked session identify its board database and owner ID. Use that
 database and owner for new decision cards, follow-up replies, and answer pickup
 in this session. This local destination takes priority over a saved artifact URL.
 Post each decision once. Check the card ID returned by `ingest` with `get` in the
-same database. Confirm the session ID before you report that the card is on the
+same database. If you repeat that decision in a Claude next-step box, end the
+recap with a separate line `Work Board decision: CARD_ID` using the returned ID.
+Confirm the session ID before you report that the card is on the
 board. Follow the CLI workflow in `references/local-board.md`.
 
 For a session without a local destination, find its configured board first.

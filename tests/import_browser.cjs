@@ -201,6 +201,39 @@ module.exports = async function importBrowser(browser, root) {
       .getByText("Which release window?", { exact: true })
       .waitFor({ timeout: 8000 });
     assert.equal(await activity.count(), 0);
+    await page.goto(url + "/#sessions");
+    await btn("Pickup settings").click();
+    await btn("Enable Claude Code pickup").click();
+    await btn("Disable Claude Code pickup").waitFor();
+    const [capture] = JSON.parse(readFileSync(config)).hooks.PostToolUse;
+    assert.equal(capture.matcher, "^mcp__ccd_turn__wrap_up$");
+    await page.goto(url + "/?project=Atlas#inbox");
+    await page.locator(".inbox-row").first().waitFor();
+    const nativeQuestion = "Publish the update as a shareable page?";
+    const input = JSON.stringify({
+      session_id: owner,
+      hook_event_name: "PostToolUse",
+      tool_name: "mcp__ccd_turn__wrap_up",
+      tool_use_id: "toolu_weekly",
+      tool_input: {
+        ask: nativeQuestion,
+        recap: "The weekly update is ready.",
+        actions: [{ label: "Yes, publish it" }, { label: "Chat is enough" }],
+      },
+    });
+    const runHook = () => execSync(capture.hooks[0].command, { cwd: home, env, input, encoding: "utf8" });
+    const receipt = runHook();
+    assert.equal(runHook(), receipt);
+    const nativeRow = page.locator(".inbox-row").filter({ hasText: nativeQuestion });
+    await nativeRow.getByText(nativeQuestion, { exact: true }).click({ timeout: 8000 });
+    await page
+      .frameLocator(".decision-frame")
+      .getByRole("button", { name: "Chat is enough", exact: true })
+      .waitFor();
+    const captured = (await state()).cards.filter((c) => c.question === nativeQuestion);
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].sessionId, owner);
+    assert.equal(captured[0].status, "open");
     assert.deepEqual(errors, []);
     console.log(
       "Passed first-run import, project and activity filters, exact-owner pickup, skipped sessions, folder following, native settings, and mobile layout.",
