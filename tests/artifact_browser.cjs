@@ -31,6 +31,8 @@ module.exports = async function checkArtifact(browser, root) {
         },
         {
           id: "a-guide",
+          harness: "codex",
+          sessionUrl: "codex://threads/aaaaaaaa-1111-4111-9111-111111111111",
           project: "Alpha",
           question: "Add the guide?",
           options: ["Add it"],
@@ -114,10 +116,15 @@ module.exports = async function checkArtifact(browser, root) {
     assert.equal(await page.locator(".ask-row").count(), 2);
     await nav("Jobs");
     await page.getByRole("link", { name: "Answer on the card" }).last().click();
+    assert.equal(
+      await page.getByRole("link", { name: "Open session" }).getAttribute("href"),
+      "codex://threads/aaaaaaaa-1111-4111-9111-111111111111",
+    );
     await page.getByRole("button", { name: "Other", exact: true }).click();
     await page.getByLabel("Ask a follow-up").fill("Is the guide ready?");
     await page.getByRole("button", { name: "Ask card owner" }).click();
     await page.getByText("Waiting for a reply…").waitFor();
+    await page.getByText("Decision stays open.", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.testCards.find((c) => c.id === "a-guide").status), "open");
     const question = page.getByLabel("Ask a follow-up");
     await question.fill("Who owns the guide?");

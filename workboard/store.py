@@ -5,11 +5,14 @@ import json
 import os
 import sqlite3
 import uuid
+
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from scripts.board_route import parse_time
+
+from . import session_links
 
 PRIORITIES = ("now", "today", "later")
 UNDO_SECONDS = 30
@@ -48,6 +51,13 @@ def initialize(db):
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript("""
         CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS session_links (owner TEXT PRIMARY KEY, url TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS directions (id TEXT PRIMARY KEY, owner TEXT NOT NULL, text TEXT NOT NULL, createdAt TEXT NOT NULL, receivedAt TEXT, reply TEXT, repliedAt TEXT);
+        CREATE INDEX IF NOT EXISTS direction_owner ON directions(owner,createdAt);
+        CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, harness TEXT NOT NULL, label TEXT NOT NULL, project TEXT NOT NULL, seenAt TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS task_ops (id TEXT PRIMARY KEY, digest TEXT NOT NULL, result INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE);
         CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS feedback (card TEXT PRIMARY KEY, scope TEXT NOT NULL, vote INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS examples (card TEXT PRIMARY KEY, scope TEXT NOT NULL, draft TEXT NOT NULL, saved TEXT NOT NULL);
@@ -303,6 +313,11 @@ def state(db, when=None):
     return dict(
         cards=sorted(cards, key=order),
         jobs=records(db, "jobs"),
+        tasks=records(db, "tasks"),
+        directions=[
+            dict(row) for row in db.execute("SELECT * FROM directions ORDER BY createdAt,id")
+        ],
+        sessions=session_links.listed(db),
         rules=prefs,
         settings=settings(db),
         time=timestamp(when),

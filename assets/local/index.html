@@ -14,8 +14,10 @@
     <div class="app">
       <aside class="rail" aria-label="Workspace navigation">
         <div class="brand">
-          <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Work Board
+          <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span
+          ><span class="brand-name">Work Board</span>
         </div>
+        <a class="workspace-home" href="/">← My Work</a>
         <nav id="nav" aria-label="Views"></nav>
         <div class="rail-foot"><span class="dot"></span><span id="workspace">Local workspace</span></div>
       </aside>
@@ -31,19 +33,21 @@
             <h1 id="heading">Decision inbox</h1>
             <p id="summary">Loading your board…</p>
           </div>
-          <button class="primary" id="new"><b aria-hidden="true">＋</b> New decision</button>
-        </section>
-        <section id="controls" class="controls" aria-label="Filter decisions">
-          <label class="search"
-            ><span class="magnify" aria-hidden="true"></span
-            ><input
-              type="search"
-              id="search"
-              autocomplete="off"
-              placeholder="Search decisions"
-              aria-label="Search decisions"
-            /><kbd>/</kbd></label
-          >
+          <div class="page-tools">
+            <section id="controls" class="controls" aria-label="Filter decisions">
+              <label class="search"
+                ><span class="magnify" aria-hidden="true"></span
+                ><input
+                  type="search"
+                  id="search"
+                  autocomplete="off"
+                  placeholder="Search decisions"
+                  aria-label="Search decisions"
+                /><kbd>/</kbd></label
+              >
+            </section>
+            <button id="new"><b aria-hidden="true">+</b> New decision</button>
+          </div>
         </section>
         <div id="content" aria-busy="true"></div>
         <div id="feedback" role="status" aria-live="polite"></div>

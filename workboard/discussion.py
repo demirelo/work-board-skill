@@ -4,7 +4,26 @@ import uuid
 from contextlib import closing
 from subprocess import SubprocessError
 
-from . import store, triage
+from . import session_links, store, triage
+
+
+def register(db, key, harness, label, project, url=None):
+    key = store.text_value(key, "session ID", 180, True)
+    harness = store.text_value(harness, "harness", 64, True).lower()
+    label = store.text_value(label, "session label", 160, True)
+    project = store.text_value(project, "project", 160, True)
+    with store.transaction(db):
+        existing = db.execute("SELECT harness FROM sessions WHERE id=?", (key,)).fetchone()
+        if existing and existing["harness"] != harness:
+            raise store.Conflict("This session ID belongs to another harness.")
+        db.execute(
+            "INSERT INTO sessions VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label,project=excluded.project,seenAt=excluded.seenAt",
+            (key, harness, label, project, store.timestamp()),
+        )
+        if url is not None:
+            target = session_links.destination(harness, key, url)
+            db.execute("INSERT OR REPLACE INTO session_links VALUES(?,?)", (key, target))
+        return dict(db.execute("SELECT * FROM sessions WHERE id=?", (key,)).fetchone())
 
 
 def history(db, card):

@@ -19,6 +19,8 @@ Claude (via ArtifactData) write. Every write to an existing document needs
 | evidenceQuote | string | optional exact passage from body to show under the question |
 | link | string | evidence file or URL (optional) |
 | sessionId | string | the owner session's id (`local_...`, from `scripts/board_route.py whoami`). Ownership is decided on this field only |
+| harness | string | optional owner app, such as `codex`, `claude`, or `antigravity` |
+| sessionUrl | string | optional link copied from this exact session. The card shows **Open session** for supported destinations. A Codex UUID or Claude cloud ID also works with just `harness` and `sessionId`. |
 | session | string | the owner session's title, for the user to read; titles change, so it decides ownership only on old cards with no `sessionId` |
 | claimedBy, claimedAt | string, ISO | written with `if_version` before a session acts; a claim older than 30 min no longer blocks |
 | forwardedBy, forwardedAt | string, ISO | written once when a non-owner sent the answer to the owner |
@@ -59,6 +61,7 @@ reading.
 | nextAction | string | next concrete step, or the result when done |
 | lastChange | string | what this write changed, past tense, one line; required on every write; the page shows it as "Changed:" and in "Changed since you looked" |
 | sessionId | string | owner session id (`local_...`); required on open jobs |
+| harness, sessionUrl | strings | optional source app and exact session link, as on decision cards |
 | session | string | owner session title, for the user to read |
 | machine | string | where it runs, e.g. laptop, build server, CI (optional) |
 | updatedAt | ISO string | older than 12 h shows as stale; an open job older than 7 days moves to the folded Stale group |

@@ -1,6 +1,16 @@
 "use strict";
 (() => {
   const $ = (id) => document.getElementById(id);
+  const params = new URL(location.href).searchParams;
+  const spaceHeaders = { "X-Workboard-Workspace": params.get("space") || "home" };
+  const embedded = window.parent !== window && params.get("embed");
+  const embeddedCard = embedded === "card" ? decodeURIComponent(location.hash.split("/")[1] || "") : "";
+  if (embedded) {
+    document.body.dataset.embed = embedded;
+    const reportSize = () =>
+      parent.postMessage({ workboard: "height", height: $("content").offsetHeight + 12 }, location.origin);
+    new ResizeObserver(reportSize).observe($("content"));
+  }
   const esc = (value) =>
     String(value ?? "").replace(
       /[&<>"']/g,
@@ -19,6 +29,7 @@
     ["J / K", "Next / previous decision"],
     ["1–6", "Choose an option"],
     ["A", "Approve the only option"],
+    ["O", "Open the card conversation"],
     ["E", "Edit the draft"],
     ["S", "Snooze for one hour"],
     ["X", "Dismiss"],
@@ -27,7 +38,7 @@
     ["?", "Show shortcuts"],
   ];
   const views = new Set(["inbox", "snoozed", "reference", "history"]);
-  const sourceMarks = { Slack: "#", GitHub: "⑂", Calendar: "▦", Email: "@", Manual: "✎" };
+  const sourceMarks = { Slack: "#", GitHub: "GH", Calendar: "▦", Email: "@", Manual: "✎" };
   const names = { now: "Now", today: "Today", later: "Later" };
   const activeDrafts = new ReviewDrafts();
   const seenThreads = new Map();
@@ -192,7 +203,7 @@
     };
   }
   function empty(title, detail = "", actions = "") {
-    return `<div class="empty"><div class="empty-symbol" aria-hidden="true">✓</div><h2>${esc(title)}</h2><p>${esc(detail)}</p>${actions}</div>`;
+    return `<div class="empty"><h2>${esc(title)}</h2><p>${esc(detail)}</p>${actions}</div>`;
   }
   function toast(message, canUndo = false) {
     clearTimeout(toastTimeout);
@@ -208,8 +219,12 @@
     const res = await fetch(
       path,
       payload
-        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
-        : {},
+        ? {
+            method: "POST",
+            headers: { ...spaceHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }
+        : { headers: spaceHeaders },
     );
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || "The board could not save this change.");
@@ -231,7 +246,10 @@
   async function readState(force) {
     try {
       const response = await fetch("/api/state", {
-        headers: !force && !offline && snapshotTag ? { "If-None-Match": snapshotTag } : {},
+        headers: {
+          ...spaceHeaders,
+          ...(!force && !offline && snapshotTag ? { "If-None-Match": snapshotTag } : {}),
+        },
       });
       if (response.status === 304) return;
       if (!response.ok) throw new Error("Cannot read the board.");
@@ -275,6 +293,10 @@
   }
   function setView(next, id = "") {
     if (!Object.hasOwn(titles, next)) return;
+    if (embeddedCard && id && id !== embeddedCard) {
+      parent.postMessage({ workboard: "open", id }, location.origin);
+      return;
+    }
     view = next;
     selection = id;
     query = "";
@@ -306,23 +328,34 @@
       render();
     }
   }
-  function navItem(name, glyph, label, count) {
-    return `<button class="nav-item ${view === name ? "active" : ""}" data-view="${name}" ${view === name ? 'aria-current="page"' : ""}><span class="glyph" aria-hidden="true">${glyph}</span>${label}${count ? `<span class="count">${count}</span>` : ""}</button>`;
+  function navItem(name, label, count) {
+    return `<button class="nav-item ${view === name ? "active" : ""}" data-view="${name}" ${view === name ? 'aria-current="page"' : ""}><span class="glyph icon-${name}" aria-hidden="true"></span>${label}${count ? `<span class="count">${count}</span>` : ""}</button>`;
   }
   function render() {
     if (!data) return;
+    if (embeddedCard) {
+      const card = data.cards.find((entry) => entry.id === embeddedCard);
+      selection = embeddedCard;
+      if (card) view = card.view;
+      list = card ? [card] : [];
+      $("content").setAttribute("aria-busy", "false");
+      $("content").innerHTML = card
+        ? `<article class="detail">${detail(card)}</article>`
+        : empty("Decision unavailable");
+      return;
+    }
     const count = (name) => data.cards.filter((c) => c.view === name && inProject(c)).length;
     projectBar();
     $("nav").innerHTML =
       '<p class="nav-label">Workspace</p>' +
-      navItem("inbox", "▤", "Decision inbox", count("inbox")) +
-      navItem("snoozed", "◷", "Snoozed") +
-      navItem("reference", "▱", "Reference") +
-      navItem("jobs", "▦", "Jobs") +
-      navItem("history", "↺", "History") +
+      navItem("inbox", "Decision inbox", count("inbox")) +
+      navItem("snoozed", "Snoozed") +
+      navItem("reference", "Reference") +
+      navItem("jobs", "Jobs") +
+      navItem("history", "History") +
       '<p class="nav-label">Manage</p>' +
-      navItem("sources", "⌁", "Sources") +
-      navItem("preferences", "☷", "Preferences");
+      navItem("sources", "Sources") +
+      navItem("preferences", "Preferences");
     $("workspace").textContent = data.mode === "demo" ? "Demo workspace" : "Local workspace";
     $("heading").textContent = titles[view];
     document.title = titles[view] + " · Work Board";
@@ -479,7 +512,7 @@
         return button(
           "approve",
           body,
-          "choice" + (recommended || c.options.length === 1 ? " preferred" : ""),
+          "choice" + (recommended ? " preferred" : ""),
           `data-index="${i}" aria-label="${esc(label)}" aria-description="${esc(hint)}" ${stale ? "disabled" : ""}`,
         );
       })
@@ -487,11 +520,30 @@
   }
 
   const responderName = (engine) => ({ claude: "Claude", codex: "Codex", owner: "card owner" })[engine];
+  const questionKey = (c) => "workboard:question:" + workspaceId + ":" + c.id;
+  function rememberQuestion(card, draft) {
+    try {
+      if (draft.text)
+        sessionStorage.setItem(
+          questionKey(card),
+          JSON.stringify({ text: draft.text, engine: draft.engine, requestId: draft.requestId }),
+        );
+      else sessionStorage.removeItem(questionKey(card));
+    } catch {}
+  }
   function composer(c) {
     if (!composers.has(c.id)) {
-      const engines = data.sources.chatEngines || [];
-      const engine = engines.includes(data.sources.engine) ? data.sources.engine : engines[0] || "owner";
-      composers.set(c.id, { text: "", engine, requestId: crypto.randomUUID(), sending: false });
+      const draft = { text: "", engine: "owner", requestId: crypto.randomUUID(), sending: false };
+      try {
+        const previous = JSON.parse(sessionStorage.getItem(questionKey(c)));
+        if (previous && typeof previous.text === "string") {
+          draft.text = previous.text;
+          if (previous.engine === "owner" || data.sources.chatEngines?.includes(previous.engine))
+            draft.engine = previous.engine;
+          if (typeof previous.requestId === "string") draft.requestId = previous.requestId;
+        }
+      } catch {}
+      composers.set(c.id, draft);
     }
     return composers.get(c.id);
   }
@@ -503,14 +555,17 @@
     const draft = composer(c);
     const messagesHtml = messages
       .map((q) => {
-        const author = q.engine === "owner" ? c.session || c.sessionId : responderName(q.engine);
+        const author =
+          q.engine === "owner"
+            ? data.sessions?.find((s) => s.id === c.sessionId)?.label || c.session || c.sessionId
+            : responderName(q.engine);
         const delayed = q.engine !== "owner" && Date.now() - Date.parse(q.askedAt) > 150000;
         const reply =
           q.answer ||
           q.error ||
           (delayed ? "The reply did not finish. You can ask again." : "Waiting for " + author + "…");
-        return `<li><b>You</b><p>${esc(q.question)}</p>${reviewable ? button("prepare-answer", "Prepare as my answer", "quiet", `data-question="${esc(q.id)}"`) : ""}
-        <div class="chat-reply"><b>${esc(author)}</b><p>${esc(reply)}</p></div></li>`;
+        return `<li><div class="chat-question"><b>You</b><p>${esc(q.question)}</p>${reviewable ? button("prepare-answer", "Prepare as my answer", "quiet", `data-question="${esc(q.id)}"`) : ""}
+        </div><div class="chat-reply"><b>${esc(author)}</b><p>${esc(reply)}</p>${reviewable && !q.answer && !q.error && !delayed ? "<small>Decision stays open.</small>" : ""}</div></li>`;
       })
       .join("");
     return `<section class="discussion" aria-label="Card conversation"><div class="choice-heading"><h3>Card conversation</h3>${button("close-chat", "Close", "quiet")}</div>
@@ -518,8 +573,8 @@
         reviewable
           ? `<form id="ask-form"><label for="question">Ask a follow-up</label>
         <textarea id="question" required maxlength="2000" placeholder="What would change if…?">${esc(draft.text)}</textarea>
-        <div class="chat-controls"><select id="responder" aria-label="Question responder">${[...(data.sources.chatEngines || []), "owner"].map((engine) => `<option value="${engine}" ${engine === draft.engine ? "selected" : ""}>${engine === "owner" ? "Owner · " + esc(c.session || c.sessionId) : responderName(engine)}</option>`).join("")}</select>
-        <button id="ask-question" class="primary" type="submit" ${draft.sending ? "disabled" : ""}>Ask ${esc(responderName(draft.engine))}</button></div>
+        <div class="chat-controls"><select id="responder" aria-label="Question responder">${[...(data.sources.chatEngines || []), "owner"].map((engine) => `<option value="${engine}" ${engine === draft.engine ? "selected" : ""}>${engine === "owner" ? "Owner · " + esc(data.sessions?.find((s) => s.id === c.sessionId)?.label || c.session || c.sessionId) : "New " + responderName(engine) + " chat"}</option>`).join("")}</select>
+        <button id="ask-question" class="primary" type="submit" ${draft.sending || !draft.text.trim() ? "disabled" : ""}>Ask ${esc(responderName(draft.engine))}</button></div>
         <small>The responder sees this card, its thread, and the draft shown here.</small></form>${button("note", "Write my own answer", "quiet")}`
           : ""
       }</section>`;
@@ -543,12 +598,14 @@
       if (draft.requestId === sentId) {
         draft.text = "";
         draft.requestId = crypto.randomUUID();
+        rememberQuestion(c, draft);
       }
     } catch (err) {
       toast(err.message);
     } finally {
       draft.sending = false;
       await refresh(true);
+      if (embedded) parent.postMessage({ workboard: "changed" }, location.origin);
       if (selection === c.id) $("question")?.focus({ preventScroll: true });
     }
   }
@@ -564,6 +621,13 @@
       working && working.version !== c.version && (!newMessages || working.baseDraft !== (c.draft || ""));
     const stale = editConflict || newMessages;
     const thread = threadPanel(c, seen, reviewable);
+    const ownerSession = data.sessions?.find((s) => s.id === c.sessionId);
+    const sessionAction =
+      !embeddedCard && ownerSession?.url
+        ? `<a class="quiet" href="${esc(ownerSession.url)}"${ownerSession.url.startsWith("https:") ? ' target="_blank" rel="noopener noreferrer"' : ""}>Open session ↗</a>`
+        : !embeddedCard && ownerSession
+          ? button("copy-session", "Copy session ID", "quiet")
+          : "";
     const sendable =
       reviewable && data.sources.replies && c.replyProvider && c.sessionId === data.sources.owner;
     const sendAction = sendable
@@ -573,7 +637,11 @@
       view === "history"
         ? `<div class="draft-box"><div class="eyebrow">${esc(status(c))}</div><p class="text-block">${esc(c.answer)}</p>${c.deliveryError && !c.pickedUp ? `<p>Check the provider before retrying. ${esc(c.deliveryError)}</p>` : ""}${c.handoff?.draft ? `<p class="text-block">${esc(c.handoff.draft)}</p>` : ""}${c.note ? `<p class="text-block">${esc(c.note)}</p>` : ""}${c.outcome && c.outcome !== c.answer ? `<p>${esc(c.outcome)}</p>` : ""}</div>`
         : "";
-    return `<div class="detail-top">${button("back", "← List", "back")}<span class="badge ${esc(c.priority)}"><span class="pip ${esc(c.priority)}"></span>${esc(names[c.priority])}</span><span class="muted">${esc(c.project)}</span>${thread.menu}</div>
+    const localHeader = embeddedCard
+      ? thread.menu
+      : button("back", "← List", "back") +
+        `<span class="badge ${esc(c.priority)}"><span class="pip ${esc(c.priority)}"></span>${esc(names[c.priority])}</span><span class="muted">${esc(c.project)}</span>${sessionAction}${thread.menu}`;
+    return `${localHeader ? `<div class="detail-top">${localHeader}</div>` : ""}
       <h2>${esc(c.question)}</h2>
       ${sourceEvidence(c)}
       ${c.blocks ? `<p class="impact"><b>Holds up</b> ${esc(c.blocks)}</p>` : c.reason && c.reason !== "The source asks for a decision." ? `<p class="reason">${esc(c.reason)}</p>` : ""}
@@ -587,7 +655,7 @@
       ${
         reviewable
           ? `<div class="choose"><div class="choice-heading"><strong>${c.options.length > 1 ? "Choose an answer" : "Your answer"}</strong><small>For ${esc(c.session || c.sessionId)}</small></div>
-            ${choiceButtons(c, stale)}${button("other", "Use my answer", "primary", (stale ? "disabled " : "") + (note.trim() ? "" : "hidden"))}${button("open-chat", "Other… <small>Ask a question</small>", "other-choice", 'aria-label="Other" aria-description="Ask a question about this decision"')}</div>
+            ${choiceButtons(c, stale)}${button("other", "Use my answer", "primary", (stale ? "disabled " : "") + (note.trim() ? "" : "hidden"))}${button("open-chat", '<kbd aria-hidden="true">O</kbd><span class="choice-copy"><strong>Other</strong><small>Ask a question or write your own answer.</small></span>', "choice other-choice", 'aria-label="Other" aria-keyshortcuts="O" aria-description="Ask a question or write your own answer"')}</div>
         ${conversation(c, true)}
         ${sendable ? `<div class="native-send">${sendAction}<small>To ${esc(c.destination)} · 30 seconds to undo</small></div>` : ""}
         <div class="card-foot"><span>${button("snooze", "◷ Snooze 1h", "quiet", stale && working ? "disabled" : "")} ${button("dismiss", "Dismiss", "quiet")} ${button("note", "Add note", "quiet")} ${data.sources.engine !== "rules" ? button("suggest", "Draft with " + (data.sources.engine === "claude" ? "Claude" : "Codex"), "quiet", stale ? "disabled" : "") : ""} ${!c.draft && working?.draft === undefined ? button("edit", "Add draft", "quiet") : ""}${button("save", "Save draft", "quiet", (stale ? "disabled " : "") + (draft.trim() && draft !== c.draft ? "" : "hidden"))}</span><span id="edit-state">${working ? (activeDrafts.restored.has(c.id) ? "Restored from this browser" : draftStatus()) : ""}</span>${!editConflict ? button("discard", "Discard edits", "quiet", working ? "" : "hidden") : ""}</div>`
@@ -676,6 +744,10 @@
       <div class="list-row"><div><h3>Claude Code and Codex</h3><p>Add <b>--engine claude</b> or <b>--engine codex</b> to triage new events and prepare drafts through that CLI. Rules run locally by default.</p></div></div></section>`;
   }
   function choose(id, open = true) {
+    if (embeddedCard && id !== embeddedCard) {
+      parent.postMessage({ workboard: "open", id }, location.origin);
+      return;
+    }
     selection = id;
     mobileDetail = open;
     history.replaceState(null, "", "#" + view + "/" + encodeURIComponent(id));
@@ -730,6 +802,7 @@
     busy = true;
     try {
       const r = await api("/api/review", payload);
+      if (embedded) parent.postMessage({ workboard: "changed" }, location.origin);
       if (["approve", "dismiss", "send"].includes(action)) {
         undo = { id: r.id, version: r.version, until: r.undoUntil };
         toast(
@@ -910,6 +983,7 @@
       const draft = composer(current());
       draft.engine = e.target.value;
       draft.requestId = crypto.randomUUID();
+      rememberQuestion(current(), draft);
       $("ask-question").textContent = "Ask " + responderName(draft.engine);
     }
   });
@@ -925,7 +999,9 @@
     if (e.target.id === "question") {
       const draft = composer(current());
       draft.text = e.target.value;
+      $("ask-question").disabled = draft.sending || !draft.text.trim();
       draft.requestId = crypto.randomUUID();
+      rememberQuestion(current(), draft);
       return;
     }
     if (e.target.id === "remember") {
@@ -973,6 +1049,18 @@
     if (act === "project") {
       if ($("dialog").open) $("dialog").close();
       selectProject(b.dataset.project);
+      return;
+    }
+    if (act === "copy-session") {
+      const id = current()?.sessionId;
+      if (!id) return;
+      try {
+        await navigator.clipboard.writeText(id);
+        toast("Session ID copied.");
+      } catch {
+        dialog("Session ID", `<input id="copy-owner" aria-label="Session ID" readonly value="${esc(id)}">`);
+        $("copy-owner").select();
+      }
       return;
     }
     if (act === "open-card") {
@@ -1049,6 +1137,12 @@
     }
   });
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && embeddedCard && !e.defaultPrevented && !$("dialog").open && !e.isComposing) {
+      e.preventDefault();
+      if (e.target.closest(".discussion")) document.querySelector('[data-action="close-chat"]')?.click();
+      else parent.postMessage({ workboard: "close" }, location.origin);
+      return;
+    }
     if (
       e.defaultPrevented ||
       e.isComposing ||
@@ -1087,11 +1181,28 @@
       return;
     }
     if (view !== "inbox") return;
+    if (key === "o") {
+      if (compact.matches && !mobileDetail) setView("inbox", selection);
+      document.querySelector(".other-choice")?.click();
+    }
     if (key === "e") editor("draft");
     if (key === "s") review("snooze");
     if (key === "x") review("dismiss");
     if (key === "a" && current().options.length === 1) review("approve");
     if (/^[1-6]$/.test(key) && Number(key) <= current().options.length) review("approve", Number(key) - 1);
+  });
+  window.addEventListener("message", (e) => {
+    if (
+      !embeddedCard ||
+      e.source !== parent ||
+      e.origin !== location.origin ||
+      e.data?.workboard !== "shortcut" ||
+      !/^[1-6oz]$/.test(e.data.key)
+    )
+      return;
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: e.data.key, bubbles: true, cancelable: true }),
+    );
   });
   window.addEventListener("hashchange", fromHash);
   document.addEventListener("visibilitychange", () => {

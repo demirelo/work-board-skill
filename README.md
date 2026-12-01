@@ -1,8 +1,11 @@
 # Work Board
 
-Work Board brings decisions from your apps and agents into a project inbox. Read the original request, see what it holds up, and choose an answer. When you need more information, choose **Other** to talk it through on the card.
+Work Board gives you one inbox for decisions from sessions you already use. Pick a project, read the question, and choose an answer. Use **Other** to ask the owner for more information. Use **Open session** to continue in the original app when it provides a session link.
 
-![The local decision inbox shows a checkout request, the release it holds up, and the consequence of each choice](docs/local-inbox.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/local-dark.png">
+  <img alt="The Work Board inbox groups open decisions by priority and links to their owning sessions" src="docs/local-inbox.png" width="1000">
+</picture>
 
 ## Try the local board
 
@@ -14,11 +17,14 @@ cd work-board-skill
 python3 -m workboard serve --demo
 ```
 
-Open [the local board](http://127.0.0.1:8765). The demo uses sample data in a temporary database. To keep your own decisions, run `python3 -m workboard serve`. Choose **New decision** to add the first card.
+Open [the local board](http://127.0.0.1:8765). The demo uses sample data in a temporary database. To keep your own decisions, run `python3 -m workboard serve`. Open **Board tools → Decision inbox → New decision** to create a card, or link a session from **Sessions**.
 
-- **Pick a project** at the top. Your inbox, jobs, and history keep that selection. An empty project inbox shows how many decisions are waiting elsewhere.
-- **Review** the source and the consequence of each choice. Requests from one thread share a row. Each request keeps its own answer. Use **J** and **K** to move, **1–6** to choose, **S** to snooze, and **Z** to undo.
+- **Pick a project** at the top. Your inbox, work views, and history keep that selection. **Review next** opens the first decision for that project.
+- **Review** the source and the consequence of each choice. A drawer keeps the inbox in view. Each decision keeps its own answer. Use the dedicated reviewer in **Board tools** for thread activity and keyboard triage.
 - **Ask a follow-up** through **Other**. Claude, Codex, or the card owner can reply. The conversation stays on the card. Only an explicit decision releases work to its owner.
+- **Open session** on a linked card to continue in Codex or Claude Desktop, Claude Code on the web, or an Antigravity Remote Control conversation. Other sessions can expose their ID for manual pickup. See [supported session links](references/local-board.md#link-an-existing-session).
+- **Send direction** in Sessions to leave a message for an exact owner. Work Board shows when the owner picks it up or replies.
+- **All work** holds the Board, List, and Table views. Add a task inline or open its drawer for subtasks, comments, and activity.
 - **Connect** a Gmail search, a Slack channel, Google Calendar invitations, or GitHub notifications. A watched folder also accepts email, calendar, Slack event, and JSON files.
 - **Draft** with Claude Code or Codex through your signed-in CLI. The default rules engine sorts events on your machine. Select the model engine when you want model-generated drafts.
 - **Approve** a versioned handoff for its owner. With reply delivery enabled, **Send reply** sends the exact approved text to the original Gmail or Slack thread after a 30-second undo period.
@@ -124,8 +130,8 @@ python3 -I scripts/test_board_jobs.py
 python3 -I scripts/test_board_route.py
 ```
 
-For the desktop and mobile browser replay, install `playwright-core` in a development environment, set `CHROME_PATH` to a Chromium executable, and run `node tests/browser.cjs`. The replay creates a temporary board.
+For the desktop and mobile browser replay, install `playwright-core` in a development environment, set `CHROME_PATH` to a Chromium executable, and run `node tests/browser.cjs`. The replay creates a temporary board. See the [usability findings and fixes](docs/usability-review.md) for the four-reviewer product test.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The project uses the [MIT license](LICENSE). The bundled Material Symbols font uses the [Apache 2.0 license](assets/local/work-icons-LICENSE.txt).

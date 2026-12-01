@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Work Board</title>
+    <link rel="preload" href="/work-icons.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/workspace.css" />
+    <script type="module" src="/workspace.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to work</a>
+    <div class="shell">
+      <aside id="sidebar" aria-label="Workspace sidebar">
+        <div class="sidebar-top">
+          <button class="workspace-switch" id="space-switch" aria-label="Switch workspace">
+            <span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span
+            ><span class="brand-copy"
+              ><strong>Work Board</strong><span id="workspace-name">Workspace</span></span
+            ><span class="mi side-text" aria-hidden="true">unfold_more</span>
+          </button>
+          <button class="icon-btn collapse" id="collapse" aria-label="Collapse sidebar">
+            <span class="mi" aria-hidden="true">chevron_left</span>
+          </button>
+        </div>
+        <button class="command-trigger" id="command" aria-label="Quick search">
+          <span class="mi" aria-hidden="true">search</span><span class="side-text">Quick search</span
+          ><kbd class="side-text">⌘ K</kbd>
+        </button>
+        <nav id="primary-nav" aria-label="Workspace views"></nav>
+        <div class="side-section"><span class="side-text">Projects</span></div>
+        <nav id="project-nav" aria-label="Projects"></nav>
+        <div class="side-bottom">
+          <button id="tools" title="Board tools">
+            <span class="mi" aria-hidden="true">tune</span><span class="side-text">Board tools</span>
+          </button>
+          <div id="connection" role="status"></div>
+        </div>
+      </aside>
+      <button class="shade" id="side-shade" aria-label="Close navigation" hidden></button>
+      <main id="main" tabindex="-1">
+        <header class="utility">
+          <button class="icon-btn mobile-menu" id="mobile-menu" aria-label="Open navigation">
+            <span class="mi" aria-hidden="true">menu</span>
+          </button>
+          <h1 id="view-title">Inbox</h1>
+          <span class="utility-divider"></span>
+          <div class="project-scope" role="group" aria-label="Filter by project">
+            <button id="project-menu" aria-haspopup="dialog">
+              <span class="mi" aria-hidden="true">folder</span><span id="scope-name">All projects</span
+              ><span class="mi small" aria-hidden="true">expand_more</span>
+            </button>
+          </div>
+          <div class="utility-end">
+            <button
+              class="attention"
+              id="decisions"
+              aria-label="Open decision inbox"
+              title="Open the decision inbox"
+            >
+              <span class="mi" aria-hidden="true">inbox</span><span id="decision-count">Decisions</span>
+            </button>
+            <button class="primary" id="new-task" hidden>Add task</button
+            ><button class="primary" id="next-decision" hidden>
+              Review next<span class="mi" aria-hidden="true">chevron_right</span></button
+            ><button class="primary" id="send" aria-label="Send direction" hidden>
+              <span class="mi" aria-hidden="true">send</span><span>Send direction</span>
+            </button>
+          </div>
+        </header>
+        <section class="toolbar" id="toolbar" aria-label="Work controls">
+          <div class="modes" role="group" aria-label="View mode"></div>
+          <div class="toolbar-end">
+            <button id="filters">
+              <span class="mi" aria-hidden="true">filter_list</span><span>Filter</span></button
+            ><button id="sort"><span class="mi" aria-hidden="true">sort</span><span>Sort</span></button>
+          </div>
+        </section>
+        <div id="canvas" aria-busy="true">
+          <div class="skeleton" aria-label="Loading workspace"><i></i><i></i><i></i></div>
+        </div>
+      </main>
+    </div>
+    <dialog id="item-drawer" aria-labelledby="item-title">
+      <div class="drawer-top">
+        <button class="icon-btn" id="close-drawer" aria-label="Close details">
+          <span class="mi" aria-hidden="true">close</span></button
+        ><span id="item-project"></span
+        ><button class="icon-btn drawer-save" id="save-item" aria-label="Save item">
+          <span class="mi" aria-hidden="true">bookmark_border</span>
+        </button>
+      </div>
+      <div class="drawer-head">
+        <div class="drawer-kind" id="item-kind"></div>
+        <h2 id="item-title"></h2>
+        <div id="item-info"></div>
+      </div>
+      <div id="drawer-tabs" role="group" aria-label="Item sections"></div>
+      <p id="drawer-error" role="status" hidden></p>
+      <div id="drawer-body"></div>
+    </dialog>
+    <dialog id="menu-dialog" aria-labelledby="menu-title">
+      <div class="dialog-head">
+        <h2 id="menu-title"></h2>
+        <button class="icon-btn" id="menu-close" aria-label="Close dialog">
+          <span class="mi" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <div id="menu-body"></div>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

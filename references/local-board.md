@@ -2,13 +2,48 @@
 
 Run commands from the repository root. The server listens on the IPv4 loopback interface. It stores your board at `~/.work-board/board.sqlite3`. Set `WORK_BOARD_DB` for every participating process to select another board. You can also put `--db PATH` before each subcommand.
 
+## Link an existing session
+
+Open **Sessions → Link existing session**. Use the same session ID when you register the session and when you post its cards with `ingest --owner`. An active agent can also register from the CLI. For example, run this from a Codex session with its native thread ID in the environment.
+
+```sh
+python3 -m workboard session "$CODEX_THREAD_ID" --harness codex --label "Checkout review" --project Atlas
+python3 -m workboard ingest --owner "$CODEX_THREAD_ID" --project Atlas /path/to/card.json
+```
+
+| Session | What the card opens |
+| --- | --- |
+| Codex thread | The installed app at `codex://threads/<thread-uuid>`. Register the harness-provided `--url` if the link includes a remote `hostId`. |
+| Claude Desktop chat | A copied `https://claude.ai/chat/<uuid>` or native chat link opens that conversation in Claude Desktop. [Claude Desktop links](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link) |
+| Claude Code cloud session | A `session_…` or `cse_…` ID opens the session on the web. You can also register its copied URL. [Claude Code cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web) |
+| Antigravity Remote Control | The link printed by an active Remote Control instance opens that conversation in a signed-in browser. Register it with `--url`. [Antigravity Remote Control](https://antigravity.google/docs/remote-control/) |
+| Terminal or other harness | **Copy session ID** gives you the ID for manual use when the harness has no supported link. |
+
+Your browser may ask before it opens a native app. A session can receive directions with or without a link. In **Sessions**, choose a session and **Send direction**. Its agent reads the queue and acknowledges each message using its own ID.
+
+```sh
+python3 -m workboard directions --owner SESSION_ID
+python3 -m workboard direction-ack DIRECTION_ID --owner SESSION_ID
+python3 -m workboard direction-ack DIRECTION_ID --owner SESSION_ID --reply 'The revised build passed.'
+```
+
+**Queued** means the message is on this board. **Received** means the owner acknowledged it. **Replied** includes the owner's response. A disconnected owner can pick up messages later. Session registration records its last contact.
+
+Claude Code can pick up pending questions and directions when you submit a prompt. To opt in, add a `UserPromptSubmit` command hook to the settings for that project. Use your checkout path and the same database as the board. The hook registers the session ID supplied by Claude Code. The agent can then use `reply` or `direction-ack`. [Claude Code hooks](https://code.claude.com/docs/en/hooks)
+
+```json
+{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"cd '/path/to/work-board-skill' && python3 -m workboard --db '/path/to/board.sqlite3' claude-hook"}]}]}}
+```
+
 ## Review a decision
 
-Pick a project at the top. The board remembers your choice across views and reloads. On a large board, open **Find project**, type a name, and press Enter. Sources shows connections for the entire workspace.
+![A checkout decision opens beside the inbox with its session link, source message, and choices](../docs/work-drawer.png)
+
+Pick a project at the top. The board remembers your choice across views and reloads. Open the project filter, type a name, and press Enter. Sources shows connections for the entire workspace.
 
 Read the source under the question. A producer can set `blocks`, include an exact `evidenceQuote` from `body`, and supply choices as `{label, detail}`. Set `recommendFirst: true` to recommend the first choice. An empty options array lets the user write an answer. **New decision → Add choices** provides the same controls in the browser.
 
-The inbox groups requests with the same explicit thread, project, source, and owner. Slack and GitHub also use the channel or repository. Each request keeps its own draft, decision, and receipt. Use the request selector to switch between them. **Thread activity** shows events in the order the board received them. The browser restores unfinished edits for this board on the same browser profile. **Save draft** writes the draft to SQLite.
+The dedicated reviewer in **Board tools → Decision inbox** groups requests with the same explicit thread, project, source, and owner. Slack and GitHub also use the channel or repository. Each request keeps its own draft, decision, and receipt. Use the request selector to switch between them. **Thread activity** shows events in the order the board received them. The browser restores unfinished edits for this board on the same browser profile. **Save draft** writes the draft to SQLite.
 
 When a message arrives during review, read it and select **Mark read and continue**. The CLI command `python3 -m workboard thread CARD_ID` returns the same events, the current version, and the latest event ID. Pass both values to `review CARD_ID approve --version N --seen EVENT_ID --answer LABEL`. A stale review fails. The handoff records the version and the event ID that the user reviewed.
 
@@ -25,7 +60,7 @@ python3 -m workboard reply QUESTION_ID --owner design-session --text 'The Thursd
 python3 -m workboard thread CARD_ID
 ```
 
-Use the question ID returned by `ask` or `questions`. A producer can pass a stable UUID with `ask --request-id UUID` when retrying. Replies appear on the card on the next refresh. A card can collect several replies before the user chooses an action.
+Use the question ID returned by `ask` or `questions`. A producer can pass a stable UUID with `ask --request-id UUID` when retrying. The inbox row shows the waiting owner and then the reply status. Open the card to read the reply. A card can collect several replies before the user chooses an action.
 
 ## Intake
 

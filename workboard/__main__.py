@@ -13,7 +13,18 @@ from pathlib import Path
 
 from scripts.board_jobs import STAGES
 
-from . import connections, discussion, intake, server, store, triage, worker
+from . import (
+    connections,
+    discussion,
+    intake,
+    server,
+    session_links,
+    steering,
+    store,
+    tasks,
+    triage,
+    worker,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = Path.home() / ".work-board" / "board.sqlite3"
@@ -74,6 +85,28 @@ def arguments():
     ask.add_argument("id")
     ask.add_argument("--text", required=True)
     ask.add_argument("--request-id", help="Reusable UUID for idempotent intake")
+    directions = subs.add_parser("directions", help="Read directions queued for this exact session")
+    directions.add_argument("--owner", required=True)
+    ack = subs.add_parser(
+        "direction-ack", help="Acknowledge a direction and optionally attach a reply"
+    )
+    ack.add_argument("id")
+    ack.add_argument("--owner", required=True)
+    ack.add_argument("--reply")
+    subs.add_parser(
+        "claude-hook", help="Return queued context to an existing Claude Code UserPromptSubmit hook"
+    )
+    session = subs.add_parser(
+        "session", help="Register or refresh the exact owner session for card pickup"
+    )
+    session.add_argument("id", help="Use this same ID as the card owner")
+    session.add_argument(
+        "--harness", required=True, help="For example codex, claude or antigravity"
+    )
+    session.add_argument("--label", required=True)
+    session.add_argument("--project", required=True)
+    session.add_argument("--url", help="An exact existing session link copied from its harness")
+    subs.add_parser("sessions", help="List registered owner sessions and their last contact")
     questions = subs.add_parser("questions", help="Read unanswered card questions for an owner")
     questions.add_argument("--owner", required=True)
     reply = subs.add_parser("reply", help="Answer a card question without recording a decision")
@@ -116,7 +149,9 @@ def arguments():
 
 
 def seed(db):
-    intake.consume(db, intake.read_file(ROOT / "examples/inbox.json"), "Personal", "demo-agent")
+    owners = {"Northstar": "sample-release", "Studio": "sample-studio", "Atlas": "demo-agent"}
+    for event in intake.read_file(ROOT / "examples/inbox.json"):
+        intake.ingest(db, event, "Personal", owners.get(event.get("project"), "demo-agent"))
     job = dict(
         project="Atlas",
         title="Verify the checkout fix",
@@ -128,6 +163,18 @@ def seed(db):
         updatedAt=store.timestamp(),
     )
     store.write(db, "jobs", "atlas-checkout", job, 0)
+    tasks.seed_demo(db)
+    seed_sessions(db)
+
+
+def seed_sessions(db):
+    for key, harness, label, project in [
+        ("demo-agent", "codex", "Checkout review", "Atlas"),
+        ("sample-studio", "antigravity", "Partner walkthrough", "Studio"),
+        ("sample-release", "claude", "Release notes", "Northstar"),
+    ]:
+        if not db.execute("SELECT 1 FROM sessions WHERE id=?", (key,)).fetchone():
+            discussion.register(db, key, harness, label, project)
 
 
 def write_job(db, args):
@@ -169,6 +216,16 @@ def execute(db, args):
     if args.cmd == "ask":
         row, _ = discussion.ask(db, args.id, args.request_id or uuid.uuid4().hex, args.text)
         return row
+    if args.cmd == "directions":
+        return steering.pending(db, args.owner)
+    if args.cmd == "direction-ack":
+        return steering.acknowledge(db, args.id, args.owner, args.reply)
+    if args.cmd == "claude-hook":
+        return steering.claude_context(db, json.load(sys.stdin))
+    if args.cmd == "session":
+        return discussion.register(db, args.id, args.harness, args.label, args.project, args.url)
+    if args.cmd == "sessions":
+        return session_links.listed(db)
     if args.cmd == "questions":
         return discussion.pending(db, args.owner)
     if args.cmd == "reply":

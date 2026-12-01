@@ -45,7 +45,7 @@ async function main() {
     const nav = (name) => page.getByRole("navigation").getByRole("button", { name, exact: true }).click();
     const heading = (text) => page.getByRole("heading", { name: text, exact: true }).waitFor();
     const focusBody = () => page.evaluate(() => document.activeElement.blur());
-    await page.goto(url);
+    await page.goto(url + "/review");
     await heading("Approve the launch note?");
     await page.locator("#draft").fill("Please publish the revised release note.");
     await page.getByLabel("Use this draft as a writing example", { exact: false }).check();
@@ -127,7 +127,7 @@ async function main() {
       colorScheme: "dark",
     });
     mobile.on("pageerror", (err) => errors.push(err.message));
-    await mobile.goto(url);
+    await mobile.goto(url + "/review");
     await mobile.locator(".queue-item").first().click();
     await mobile.locator(".board.open .detail h2").waitFor();
     assert(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
@@ -168,8 +168,9 @@ async function main() {
         ((Date.now() - started) / 1000).toFixed(1) +
         " s.",
     );
-    await require("./thread_browser.cjs")(browser, url, cli);
+    await require("./thread_browser.cjs")(browser, url + "/review", cli);
     await require("./artifact_browser.cjs")(browser, root);
+    await require("./workspace_browser.cjs")(browser, url, cli);
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

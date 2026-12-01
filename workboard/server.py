@@ -5,18 +5,26 @@ import secrets
 import shutil
 import subprocess
 import threading
+import uuid
 from contextlib import closing
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import discussion, feed, intake, store, triage, worker
+from . import discussion, feed, intake, steering, store, tasks, triage, worker
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "local"
 FILES = {
-    "/": ("index.html", "text/html"),
+    "/": ("workspace.html", "text/html"),
+    "/review": ("index.html", "text/html"),
+    "/review/": ("index.html", "text/html"),
+    "/work-icons.woff2": ("work-icons.woff2", "font/woff2"),
     "/board.css": ("board.css", "text/css"),
+    "/items.js": ("items.js", "text/javascript"),
+    "/item-drawer.js": ("item-drawer.js", "text/javascript"),
+    "/workspace.js": ("workspace.js", "text/javascript"),
+    "/workspace.css": ("workspace.css", "text/css"),
     "/board.js": ("board.js", "text/javascript"),
     "/drafts.js": ("drafts.js", "text/javascript"),
     "/favicon.ico": (None, "image/x-icon"),
@@ -63,6 +71,69 @@ class BoardSnapshot:
             return self.tag, self.body
 
 
+class Workspaces:
+    def __init__(self, path, mode, sources):
+        self.path = Path(path)
+        self.mode = mode
+        self.sources = sources
+        self.home = "Demo workspace" if mode == "demo" else "Personal workspace"
+        self.lock = threading.Lock()
+        self.boards = {}
+        self.directory = self.path.parent / (self.path.name + ".workspaces")
+
+    def catalog(self):
+        with closing(store.connect(self.path)) as db:
+            saved = [
+                dict(row) for row in db.execute("SELECT id,name FROM workspaces ORDER BY name")
+            ]
+        return [{"id": "home", "name": self.home}, *saved]
+
+    def create(self, key, name):
+        key = uuid.UUID(str(key)).hex
+        name = store.text_value(name, "workspace name", 80, True)
+        with closing(store.connect(self.path)) as db, store.transaction(db):
+            old = db.execute("SELECT name FROM workspaces WHERE id=?", (key,)).fetchone()
+            if old:
+                if old["name"] != name:
+                    raise store.Conflict("This workspace ID is already in use.")
+                return {"id": key, "name": name}
+            if (
+                name.casefold() == self.home.casefold()
+                or db.execute("SELECT 1 FROM workspaces WHERE name=?", (name,)).fetchone()
+            ):
+                raise ValueError("A workspace already uses that name.")
+            with closing(store.connect(self.directory / (key + ".sqlite3"))) as board:
+                store.initialize(board)
+            db.execute("INSERT INTO workspaces VALUES (?,?)", (key, name))
+        return {"id": key, "name": name}
+
+    def board(self, key):
+        with self.lock:
+            if key not in self.boards:
+                path = self.path
+                sources = {**self.sources, "workspace": self.home}
+                if key != "home":
+                    with closing(store.connect(self.path)) as db:
+                        row = db.execute(
+                            "SELECT name FROM workspaces WHERE id=?", (key,)
+                        ).fetchone()
+                    if not row:
+                        raise KeyError("Unknown workspace")
+                    path = self.directory / (key + ".sqlite3")
+                    sources.update(
+                        workspace=row["name"], folder="", github="", remote={}, replies=False
+                    )
+                db = store.connect(path, check_same_thread=False)
+                self.boards[key] = (path, BoardSnapshot(db, self.mode, sources))
+            return self.boards[key]
+
+    def close(self):
+        with self.lock:
+            for _, snapshot in self.boards.values():
+                with snapshot.lock:
+                    snapshot.db.close()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
@@ -79,7 +150,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            "default-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors "
+            + ("'self'" if urlsplit(self.path).path.rstrip("/") == "/review" else "'none'"),
         )
         self.end_headers()
         self.wfile.write(body)
@@ -96,9 +168,17 @@ class Handler(BaseHTTPRequestHandler):
         if path in FILES:
             name, mime = FILES[path]
             return self.reply(200, (ASSETS / name).read_bytes() if name else b"", mime)
+        if path == "/api/workspaces":
+            return self.reply(200, self.server.workspaces.catalog())
         if path != "/api/state":
             return self.reply(404, {"error": "Unknown path."})
-        tag, body = self.server.snapshot.get()
+        try:
+            _, snapshot = self.server.workspaces.board(
+                self.headers.get("X-Workboard-Workspace", "home")
+            )
+        except KeyError:
+            return self.reply(404, {"error": "Unknown workspace."})
+        tag, body = snapshot.get()
         if self.headers.get("If-None-Match") == tag:
             self.send_response(304)
             self.send_header("ETag", tag)
@@ -120,10 +200,17 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Expected an object.")
-            with closing(store.connect(self.server.db_path)) as db:
+            if self.path == "/api/workspaces":
+                return self.reply(
+                    200, self.server.workspaces.create(data["requestId"], data["name"])
+                )
+            path, snapshot = self.server.workspaces.board(
+                self.headers.get("X-Workboard-Workspace", "home")
+            )
+            with closing(store.connect(path)) as db:
                 if self.path == "/api/review":
                     if data["action"] == "send" and (
-                        not self.server.replies
+                        not snapshot.sources["replies"]
                         or store.read(db, "cards", data["id"])["sessionId"] != self.server.owner
                     ):
                         raise ValueError("Start this board with --send-replies to enable delivery.")
@@ -157,9 +244,22 @@ class Handler(BaseHTTPRequestHandler):
                         )
                         threading.Thread(
                             target=discussion.answer_with_model,
-                            args=(self.server.db_path, result, model),
+                            args=(path, result, model),
                             daemon=True,
                         ).start()
+                elif self.path == "/api/session":
+                    result = discussion.register(
+                        db,
+                        data["id"],
+                        data["harness"],
+                        data["label"],
+                        data["project"],
+                        data.get("url"),
+                    )
+                elif self.path == "/api/direction":
+                    result = steering.send(db, data)
+                elif self.path == "/api/task":
+                    result = tasks.update(db, data)
                 elif self.path == "/api/new":
                     title = intake.text(data, "title", 500, True)
                     event = dict(
@@ -226,8 +326,7 @@ def serve(
             replies=replies,
             chatEngines=[name for name in ("claude", "codex") if shutil.which(name)],
         )
-        monitor = store.connect(path, check_same_thread=False)
-        http.snapshot = BoardSnapshot(monitor, mode, http.sources)
+        http.workspaces = Workspaces(path, mode, http.sources)
         if replies:
             threading.Thread(target=worker.send_loop, args=(path, owner, stop), daemon=True).start()
         if folder or github or remote:
@@ -243,5 +342,4 @@ def serve(
             pass
         finally:
             stop.set()
-            with http.snapshot.lock:
-                monitor.close()
+            http.workspaces.close()
