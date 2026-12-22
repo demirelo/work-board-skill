@@ -11,6 +11,7 @@ EXPECTED = {
     "focus": dict(auto=True, retained=True, range=True, noSteal=True, removed=True),
     "integrity": dict(unknownStageShown=True, unexpectedError=False, wroteActualId=True),
     "write": dict(preservedOnSuccess=True, preservedOnError=True, writeShape=True),
+    "stale_scale": dict(initiallyWorking=True, onlyOldStale=True, ageAdvanced=True, draftRetained=True),
 }
 
 
