@@ -255,15 +255,16 @@ details.fold>.list{margin-top:10px}
     if(!db||!pending||pending.busy||!n||n.id!==pending.id)return;
     const choice=pending.other?pending.note.trim():pending.option;
     if(!choice){pending.error='Write your answer first.';render();return}
-    pending.busy=true;pending.error='';render();
+    const p=pending; // the exact draft this write belongs to
+    p.busy=true;p.error='';render();
     const data={status:'answered',answer:choice.slice(0,2000),answeredAt:new Date().toISOString(),answeredVia:'board',pickedUp:false};
-    if(!pending.other&&pending.note&&pending.note.trim())data.note=pending.note.trim().slice(0,2000);
+    if(!p.other&&p.note&&p.note.trim())data.note=p.note.trim().slice(0,2000);
     // Anchor the wake-up comment to the card while it is still on screen.
     const cardEl=document.getElementById('card-'+n.id);
     const anchorP=(comments&&cardEl)?comments.anchorFor(cardEl).catch(()=>null):Promise.resolve(null);
     db.collection('needs').doc(n.id).update(data)
-      .then(()=>{pending=null;render();notifyClaude(n,data,anchorP)})
-      .catch(e=>{if(pending){pending.busy=false;pending.error=(e&&e.code==='invalid_argument')?'This view cannot save answers.':'Could not save ('+(e&&e.code||'error')+'). Try again.'}render()});
+      .then(()=>{if(pending===p)pending=null;render();notifyClaude(n,data,anchorP)})
+      .catch(e=>{if(pending!==p)return;p.busy=false;p.error=(e&&e.code==='invalid_argument')?'This view cannot save answers.':'Could not save ('+(e&&e.code||'error')+'). Try again.';render()});
   }
   function needCard(n){
     const c=el('div','card you');c.id='card-'+n.id;
