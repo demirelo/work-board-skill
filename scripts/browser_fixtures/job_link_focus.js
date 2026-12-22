@@ -1,0 +1,44 @@
+const callbacks={};
+window.claude={async use(k){
+ if(k==='db')return {collection(n){return {onSnapshot(f){callbacks[n]=f;return ()=>{}}}},doc(){return {onSnapshot(){return ()=>{}}}}};return null;
+}};
+setTimeout(()=>{
+ const docs=arr=>({docs:arr.map(({id,...fields})=>({id,data:()=>({...fields})}))});
+ const t=new Date().toISOString();
+ let jobs=[{id:'alpha-a',project:'alpha',title:'A',stage:'working',updatedAt:t,link:'https://example.invalid/a'},
+  {id:'alpha-b',project:'alpha',title:'B',stage:'working',updatedAt:t,link:'https://example.invalid/b'}];
+ const draw=xs=>callbacks.jobs(docs(xs));
+ callbacks.needs(docs([]));draw(jobs);
+ const link=()=>[...document.querySelectorAll('#working a')].find(a=>a.getAttribute('href')==='https://example.invalid/b');
+ link().focus();
+ const initial=document.activeElement===link();
+ const url=location.href;let linkClicks=0;
+ const clickListener=e=>{if(e.target.closest('a'))linkClicks++};
+ document.addEventListener('click',clickListener,true);
+ jobs=jobs.map((j,i)=>i===0?{...j,title:'A edited'}:j); draw(jobs);
+ const preserved=document.activeElement===link();
+ link().focus();
+ const fake={...jobs[1],title:'Ambiguous duplicate'};
+ draw([...jobs,fake]);const ambiguous=document.activeElement===document.body;
+ draw(jobs);
+ link().focus();
+ draw(jobs.map(j=>j.id==='alpha-b'?{...j,link:'https://example.invalid/c'}:j));const linkChanged=document.activeElement===document.body;
+ draw(jobs);
+ link().focus();
+ draw(jobs.slice(0,1));const removed=!link()&&document.activeElement===document.body;
+ draw(jobs);
+ link().focus();
+ draw(jobs.map(j=>j.id==='alpha-b'?{...j,stage:'queued'}:j));const groupChanged=document.activeElement===document.body;
+ draw(jobs);
+ const outside=document.createElement('button');outside.textContent='Outside';document.body.append(outside);outside.focus();
+ draw(jobs.map(j=>j.id==='alpha-a'?{...j,title:'New update'}:j));const outsideRetained=document.activeElement===outside;
+ const beta={...jobs[0],id:'beta-a',project:'beta'};
+ draw([...jobs,beta]);
+ [...document.querySelectorAll('#proj button')].find(b=>b.textContent==='alpha').click();
+ link().focus();
+ draw([...jobs.map(j=>j.id==='alpha-a'?{...j,title:'Filtered update'}:j),beta,{...jobs[1],project:'beta'}]);
+ const hiddenDuplicate=document.activeElement===document.body;
+ const noNavigation=linkClicks===0&&location.href===url;
+ document.removeEventListener('click',clickListener,true);
+ const out=document.createElement('output');out.id='job_link_focus-output';out.textContent=JSON.stringify({initial,preserved,ambiguous,linkChanged,removed,groupChanged,outsideRetained,hiddenDuplicate,noNavigation});document.body.append(out);
+},10);

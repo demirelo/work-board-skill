@@ -196,12 +196,16 @@ details.fold>.list{margin-top:10px}
     const h=Math.round(m/60);if(h<48)return h+' h ago';
     return Math.round(h/24)+' d ago';
   }
-  function link(url,text){const a=el('a',null,text);a.href=url;a.target='_blank';a.rel='noopener';return a}
+  // Only http(s) targets, including relative ones that resolve to http(s), are clickable; others show as text.
+  function safeUrl(url){try{return /^https?:$/.test(new URL(url,document.baseURI).protocol)}catch(e){return false}}
+  function link(url,text){if(!safeUrl(url))return el('span',null,text);const a=el('a',null,text);a.href=url;a.target='_blank';a.rel='noopener';return a}
   function optLabel(o){return typeof o==='string'?o:(o&&o.label)||''}
   function optDetail(o){return o&&typeof o==='object'?o.detail||'':''}
 
+  // Own keys only, so a stage such as "constructor" is unknown and waits instead of matching Object.prototype.
+  function stageOf(j){return Object.prototype.hasOwnProperty.call(STAGE,j.stage)?STAGE[j.stage]:{group:'waiting',label:'Unknown stage: '+(j.stage||'none'),cls:'stale'}}
   function jobCard(j){
-    const s=STAGE[j.stage]||{group:'waiting',label:'Unknown stage: '+(j.stage||'none'),cls:'stale'};
+    const s=stageOf(j);
     const c=el('div','card'+(s.cls==='you'?' you':s.cls==='block'?' block':''));
     const r=el('div','row');r.append(el('span','chip '+s.cls,s.label));
     const t=when(j.updatedAt);
@@ -226,7 +230,11 @@ details.fold>.list{margin-top:10px}
     if(j.session)parts.push(j.session);
     if(j.updatedAt)parts.push('updated '+(t?ago(t):j.updatedAt));
     m.textContent=parts.join(' · ');
-    if(j.link){if(parts.length)m.append(' · ');m.append(link(j.link,'open'))}
+    if(j.link){
+      if(parts.length)m.append(' · ');
+      const a=link(j.link,'open');m.append(a);
+      if(a.tagName==='A'&&typeof j.id==='string'&&j.id.trim())a.jobLinkId=j.id;
+    }
     if(parts.length||j.link)c.append(m);
     return c;
   }
@@ -248,18 +256,19 @@ details.fold>.list{margin-top:10px}
   // One pending confirmation at a time; it survives re-render so a snapshot does not wipe it.
   let pending=null; // {id, option, other, note, busy, error}
   function answer(n){
-    if(!db||!pending||pending.busy)return;
+    if(!db||!pending||pending.busy||!n||n.id!==pending.id)return;
     const choice=pending.other?pending.note.trim():pending.option;
     if(!choice){pending.error='Write your answer first.';render();return}
-    pending.busy=true;pending.error='';render();
+    const p=pending; // the exact draft this write belongs to
+    p.busy=true;p.error='';render();
     const data={status:'answered',answer:choice.slice(0,2000),answeredAt:new Date().toISOString(),answeredVia:'board',pickedUp:false};
-    if(!pending.other&&pending.note&&pending.note.trim())data.note=pending.note.trim().slice(0,2000);
+    if(!p.other&&p.note&&p.note.trim())data.note=p.note.trim().slice(0,2000);
     // Anchor the wake-up comment to the card while it is still on screen.
     const cardEl=document.getElementById('card-'+n.id);
     const anchorP=(comments&&cardEl)?comments.anchorFor(cardEl).catch(()=>null):Promise.resolve(null);
     db.collection('needs').doc(n.id).update(data)
-      .then(()=>{pending=null;render();notifyClaude(n,data,anchorP)})
-      .catch(e=>{if(pending){pending.busy=false;pending.error=(e&&e.code==='invalid_argument')?'This view cannot save answers.':'Could not save ('+(e&&e.code||'error')+'). Try again.'}render()});
+      .then(()=>{if(pending===p)pending=null;render();notifyClaude(n,data,anchorP)})
+      .catch(e=>{if(pending!==p)return;p.busy=false;p.error=(e&&e.code==='invalid_argument')?'This view cannot save answers.':'Could not save ('+(e&&e.code||'error')+'). Try again.';render()});
   }
   function needCard(n){
     const c=el('div','card you');c.id='card-'+n.id;
@@ -286,7 +295,7 @@ details.fold>.list{margin-top:10px}
     if(canAnswer){
       const otherSel=pending&&pending.id===n.id&&pending.other;
       const b=el('button','opt other'+(otherSel?' sel':''),'Other answer…');b.type='button';b.setAttribute('aria-pressed',otherSel?'true':'false');
-      b.onclick=()=>{pending={id:n.id,option:'',other:true,note:'',busy:false,error:''};render()};
+      b.onclick=()=>{pending={id:n.id,option:'',other:true,note:'',busy:false,error:'',autofocus:true};render()};
       o.append(b);
     }
     if(opts.length||canAnswer)c.append(o);
@@ -294,6 +303,7 @@ details.fold>.list{margin-top:10px}
       const box=el('div','confirm');
       box.append(el('p',null,pending.other?'Write your answer for Claude:':'Confirm your choice: '+pending.option));
       const ta=document.createElement('textarea');ta.placeholder=pending.other?'Your answer':'Optional note for Claude';ta.value=pending.note;ta.oninput=()=>{pending.note=ta.value};
+      ta.id='pending-answer';ta.owner=pending;
       box.append(ta);
       const row=el('div','btnrow');
       const ok=el('button','btn',pending.busy?'Saving…':'Confirm');ok.type='button';ok.disabled=pending.busy;ok.onclick=()=>answer(n);
@@ -301,7 +311,6 @@ details.fold>.list{margin-top:10px}
       row.append(ok,no);box.append(row);
       if(pending.error)box.append(el('p','err',pending.error));
       c.append(box);
-      if(pending.other)setTimeout(()=>ta.focus(),0);
     }
     const m=el('div','meta');const t=when(n.askedAt);
     if(n.askedAt)m.textContent='asked '+(t?ago(t):n.askedAt);
@@ -350,6 +359,16 @@ details.fold>.list{margin-top:10px}
   }
 
   let needs=[],jobs=[],meta=null,got={needs:false,jobs:false};
+  // Focus follows an unchanged read-only job link only within its actual list.
+  let renderedJobs=[];
+  const uniqueJob=(rows,id)=>rows.filter(j=>String(j.id)===id).length===1;
+  const soleLink=(id,list)=>{
+    const hits=[...$(list).querySelectorAll('a')].filter(a=>a.jobLinkId===id);
+    return hits.length===1?hits[0]:null;
+  };
+  // Set when an error or timeout message replaces the status line: the next snapshot must render even if identical.
+  let repaint=false;
+  const same=(a,b)=>{try{return JSON.stringify(a)===JSON.stringify(b)}catch(e){return false}};
   // "Changed since you looked": the time this browser last left the page. A first visit shows the last 24 hours.
   let seenAt=null;
   try{seenAt=Number(localStorage.getItem('wb-seen'))||null}catch(e){seenAt=null}
@@ -365,8 +384,27 @@ details.fold>.list{margin-top:10px}
   proj=proj||'all';
   function setProj(p){proj=p;try{localStorage.setItem('wb-project',p)}catch(e){}render()}
   window.addEventListener('hashchange',()=>{const p=fromHash();if(p&&p!==proj)setProj(p)});
+  const inProj=x=>proj==='all'||projOf(x)===proj;
+  const projList=(n,j)=>[...new Set([...n,...j].map(projOf))].sort();
+  // Index each jobs snapshot once. Snapshots are replaced, never edited in place.
+  const jobsIdx=new WeakMap();
+  const byProj=list=>{
+    let m=jobsIdx.get(list);
+    if(!m){
+      m=new Map();
+      for(const x of list){const p=projOf(x),r=m.get(p);if(r)r.push(x);else m.set(p,[x])}
+      jobsIdx.set(list,m);
+    }
+    return m;
+  };
+  const projNames=m=>[...new Set([...needs.map(projOf),...m.keys()])].sort();
+  const jobsTouchView=next=>{
+    if(proj==='all')return !same(next,jobs);
+    const a=byProj(next),b=byProj(jobs);
+    return !same(a.get(proj)||[],b.get(proj)||[])||!same(projNames(a),projNames(b));
+  };
   function projBar(){
-    const all=[...new Set([...needs,...jobs].map(projOf))].sort();
+    const all=projList(needs,jobs);
     const box=$('proj');box.replaceChildren();
     if(all.length<2&&proj==='all')return;
     box.append(el('span','lab','Show'));
@@ -386,11 +424,31 @@ details.fold>.list{margin-top:10px}
   }
   function render(){
     if(!got.needs||!got.jobs)return;
+    repaint=false;
+    // Rendering replaces the answer box, so carry its focus and selection over.
+    const old=document.getElementById('pending-answer');
+    const held=old&&old===document.activeElement&&old.owner===pending
+      ?{start:old.selectionStart,end:old.selectionEnd,dir:old.selectionDirection,scroll:old.scrollTop}:null;
+    const f=document.activeElement;
+    const id=f?.jobLinkId, list=id&&f.closest('.list')?.id;
+    const heldLink=id&&list&&uniqueJob(renderedJobs,id)&&soleLink(id,list)===f?{id,href:f.href}:null;
     projBar();
-    const keep=x=>proj==='all'||projOf(x)===proj;
+    const keep=inProj;
     const needsAll=needs, jobsAll=jobs;
     const needs_=needsAll.filter(keep), jobs_=jobsAll.filter(keep);
     renderLists(needs_,jobs_);
+    renderedJobs=jobsAll;
+    const ta=document.getElementById('pending-answer');
+    if(ta&&pending&&(held||pending.autofocus)){
+      ta.focus({preventScroll:!!held});
+      if(held){ta.setSelectionRange(held.start,held.end,held.dir);ta.scrollTop=held.scroll}
+    }
+    // Never move focus from a different control or to a changed destination.
+    if(heldLink&&document.activeElement===document.body&&uniqueJob(jobsAll,heldLink.id)){
+      const n=soleLink(heldLink.id,list);
+      if(n&&n.href===heldLink.href)n.focus({preventScroll:true});
+    }
+    if(pending)pending.autofocus=false;
   }
   function renderLists(needs,jobs){
     const openNeeds=needs.filter(n=>n.status!=='answered')
@@ -405,7 +463,7 @@ details.fold>.list{margin-top:10px}
     const g={you:[],blocked:[],working:[],waiting:[],done:[],backlog:[],stale:[]};
     const now=Date.now();
     jobs.slice().sort((a,b)=>(a.order||99)-(b.order||99)||(when(b.updatedAt)||0)-(when(a.updatedAt)||0))
-      .forEach(j=>{const s=STAGE[j.stage]||{group:'waiting'};const t=when(j.updatedAt);
+      .forEach(j=>{const s=stageOf(j);const t=when(j.updatedAt);
         const open=s.group!=='done'&&s.group!=='backlog';
         g[open&&(!t||now-t>=GONE_MS)?'stale':s.group].push(j)});
     const changed=jobs.filter(j=>{const t=when(j.updatedAt);return t&&t>seenAt&&t-now<5*60e3})
@@ -428,14 +486,14 @@ details.fold>.list{margin-top:10px}
     beat();
   }
   async function start(){
-    const timer=setTimeout(()=>{$('stamp').textContent='The board data cannot be reached yet.'},10000);
+    const timer=setTimeout(()=>{$('stamp').textContent='The board data cannot be reached yet.';repaint=true},10000);
     db=window.claude&&await window.claude.use('db');
     if(!db){clearTimeout(timer);$('stamp').textContent='The board data is not available in this view.';fill('you',[],'Sign in to see the board.');return}
     try{const user=await window.claude.use('user');canAnswer=!!(user&&user.canEdit())}catch(e){canAnswer=false}
     try{comments=await window.claude.use('comments')}catch(e){comments=null}
-    const onErr=e=>{clearTimeout(timer);$('stamp').textContent='The board data could not load ('+(e&&e.code||'error')+').'};
-    const onNeeds=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);needs=s.docs.map(d=>Object.assign({id:d.id},d.data()));got.needs=true;render()};
-    const onJobs=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);jobs=s.docs.map(d=>Object.assign({id:d.id},d.data()));got.jobs=true;render()};
+    const onErr=e=>{clearTimeout(timer);$('stamp').textContent='The board data could not load ('+(e&&e.code||'error')+').';repaint=true};
+    const onNeeds=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);const next=s.docs.map(d=>({...d.data(),id:d.id}));if(got.needs&&!repaint&&same(next,needs))return;needs=next;got.needs=true;render()};
+    const onJobs=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);const next=s.docs.map(d=>({...d.data(),id:d.id}));const draw=!got.jobs||repaint||jobsTouchView(next);jobs=next;got.jobs=true;if(draw)render()};
     const onBoard=d=>{const b=d.exists?d.data():{};if(b.title){$('title').textContent=b.title;document.title=b.title}if(b.subtitle)$('subtitle').textContent=b.subtitle};
     const onMeta=d=>{meta=d.exists?d.data():null;beat()};
     // A live subscription can die silently after sleep or a network change, so new
