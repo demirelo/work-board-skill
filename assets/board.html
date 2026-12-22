@@ -196,7 +196,9 @@ details.fold>.list{margin-top:10px}
     const h=Math.round(m/60);if(h<48)return h+' h ago';
     return Math.round(h/24)+' d ago';
   }
-  function link(url,text){const a=el('a',null,text);a.href=url;a.target='_blank';a.rel='noopener';return a}
+  // Only http(s) targets, including relative ones that resolve to http(s), are clickable; others show as text.
+  function safeUrl(url){try{return /^https?:$/.test(new URL(url,document.baseURI).protocol)}catch(e){return false}}
+  function link(url,text){if(!safeUrl(url))return el('span',null,text);const a=el('a',null,text);a.href=url;a.target='_blank';a.rel='noopener';return a}
   function optLabel(o){return typeof o==='string'?o:(o&&o.label)||''}
   function optDetail(o){return o&&typeof o==='object'?o.detail||'':''}
 
@@ -350,6 +352,9 @@ details.fold>.list{margin-top:10px}
   }
 
   let needs=[],jobs=[],meta=null,got={needs:false,jobs:false};
+  // Set when an error or timeout message replaces the status line: the next snapshot must render even if identical.
+  let repaint=false;
+  const same=(a,b)=>{try{return JSON.stringify(a)===JSON.stringify(b)}catch(e){return false}};
   // "Changed since you looked": the time this browser last left the page. A first visit shows the last 24 hours.
   let seenAt=null;
   try{seenAt=Number(localStorage.getItem('wb-seen'))||null}catch(e){seenAt=null}
@@ -386,6 +391,7 @@ details.fold>.list{margin-top:10px}
   }
   function render(){
     if(!got.needs||!got.jobs)return;
+    repaint=false;
     projBar();
     const keep=x=>proj==='all'||projOf(x)===proj;
     const needsAll=needs, jobsAll=jobs;
@@ -428,14 +434,14 @@ details.fold>.list{margin-top:10px}
     beat();
   }
   async function start(){
-    const timer=setTimeout(()=>{$('stamp').textContent='The board data cannot be reached yet.'},10000);
+    const timer=setTimeout(()=>{$('stamp').textContent='The board data cannot be reached yet.';repaint=true},10000);
     db=window.claude&&await window.claude.use('db');
     if(!db){clearTimeout(timer);$('stamp').textContent='The board data is not available in this view.';fill('you',[],'Sign in to see the board.');return}
     try{const user=await window.claude.use('user');canAnswer=!!(user&&user.canEdit())}catch(e){canAnswer=false}
     try{comments=await window.claude.use('comments')}catch(e){comments=null}
-    const onErr=e=>{clearTimeout(timer);$('stamp').textContent='The board data could not load ('+(e&&e.code||'error')+').'};
-    const onNeeds=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);needs=s.docs.map(d=>Object.assign({id:d.id},d.data()));got.needs=true;render()};
-    const onJobs=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);jobs=s.docs.map(d=>Object.assign({id:d.id},d.data()));got.jobs=true;render()};
+    const onErr=e=>{clearTimeout(timer);$('stamp').textContent='The board data could not load ('+(e&&e.code||'error')+').';repaint=true};
+    const onNeeds=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);const next=s.docs.map(d=>Object.assign({id:d.id},d.data()));if(got.needs&&!repaint&&same(next,needs))return;needs=next;got.needs=true;render()};
+    const onJobs=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);const next=s.docs.map(d=>Object.assign({id:d.id},d.data()));if(got.jobs&&!repaint&&same(next,jobs))return;jobs=next;got.jobs=true;render()};
     const onBoard=d=>{const b=d.exists?d.data():{};if(b.title){$('title').textContent=b.title;document.title=b.title}if(b.subtitle)$('subtitle').textContent=b.subtitle};
     const onMeta=d=>{meta=d.exists?d.data():null;beat()};
     // A live subscription can die silently after sleep or a network change, so new
