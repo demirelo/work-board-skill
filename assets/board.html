@@ -230,7 +230,11 @@ details.fold>.list{margin-top:10px}
     if(j.session)parts.push(j.session);
     if(j.updatedAt)parts.push('updated '+(t?ago(t):j.updatedAt));
     m.textContent=parts.join(' · ');
-    if(j.link){if(parts.length)m.append(' · ');m.append(link(j.link,'open'))}
+    if(j.link){
+      if(parts.length)m.append(' · ');
+      const a=link(j.link,'open');m.append(a);
+      if(a.tagName==='A'&&typeof j.id==='string'&&j.id.trim())a.jobLinkId=j.id;
+    }
     if(parts.length||j.link)c.append(m);
     return c;
   }
@@ -355,6 +359,13 @@ details.fold>.list{margin-top:10px}
   }
 
   let needs=[],jobs=[],meta=null,got={needs:false,jobs:false};
+  // Focus follows an unchanged read-only job link only within its actual list.
+  let renderedJobs=[];
+  const uniqueJob=(rows,id)=>rows.filter(j=>String(j.id)===id).length===1;
+  const soleLink=(id,list)=>{
+    const hits=[...$(list).querySelectorAll('a')].filter(a=>a.jobLinkId===id);
+    return hits.length===1?hits[0]:null;
+  };
   // Set when an error or timeout message replaces the status line: the next snapshot must render even if identical.
   let repaint=false;
   const same=(a,b)=>{try{return JSON.stringify(a)===JSON.stringify(b)}catch(e){return false}};
@@ -418,15 +429,24 @@ details.fold>.list{margin-top:10px}
     const old=document.getElementById('pending-answer');
     const held=old&&old===document.activeElement&&old.owner===pending
       ?{start:old.selectionStart,end:old.selectionEnd,dir:old.selectionDirection,scroll:old.scrollTop}:null;
+    const f=document.activeElement;
+    const id=f?.jobLinkId, list=id&&f.closest('.list')?.id;
+    const heldLink=id&&list&&uniqueJob(renderedJobs,id)&&soleLink(id,list)===f?{id,href:f.href}:null;
     projBar();
     const keep=inProj;
     const needsAll=needs, jobsAll=jobs;
     const needs_=needsAll.filter(keep), jobs_=jobsAll.filter(keep);
     renderLists(needs_,jobs_);
+    renderedJobs=jobsAll;
     const ta=document.getElementById('pending-answer');
     if(ta&&pending&&(held||pending.autofocus)){
       ta.focus({preventScroll:!!held});
       if(held){ta.setSelectionRange(held.start,held.end,held.dir);ta.scrollTop=held.scroll}
+    }
+    // Never move focus from a different control or to a changed destination.
+    if(heldLink&&document.activeElement===document.body&&uniqueJob(jobsAll,heldLink.id)){
+      const n=soleLink(heldLink.id,list);
+      if(n&&n.href===heldLink.href)n.focus({preventScroll:true});
     }
     if(pending)pending.autofocus=false;
   }

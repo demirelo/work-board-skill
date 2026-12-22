@@ -9,6 +9,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 EXPECTED = {
     "focus": dict(auto=True, retained=True, range=True, noSteal=True, removed=True),
+    "job_link_focus": dict(initial=True, preserved=True, ambiguous=True, linkChanged=True, removed=True,
+                           groupChanged=True, outsideRetained=True, hiddenDuplicate=True, noNavigation=True),
     "integrity": dict(unknownStageShown=True, unexpectedError=False, wroteActualId=True),
     "write": dict(preservedOnSuccess=True, preservedOnError=True, writeShape=True),
     "stale_scale": dict(initiallyWorking=True, onlyOldStale=True, ageAdvanced=True, draftRetained=True),
