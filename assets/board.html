@@ -288,7 +288,7 @@ details.fold>.list{margin-top:10px}
     if(canAnswer){
       const otherSel=pending&&pending.id===n.id&&pending.other;
       const b=el('button','opt other'+(otherSel?' sel':''),'Other answer…');b.type='button';b.setAttribute('aria-pressed',otherSel?'true':'false');
-      b.onclick=()=>{pending={id:n.id,option:'',other:true,note:'',busy:false,error:''};render()};
+      b.onclick=()=>{pending={id:n.id,option:'',other:true,note:'',busy:false,error:'',autofocus:true};render()};
       o.append(b);
     }
     if(opts.length||canAnswer)c.append(o);
@@ -296,6 +296,7 @@ details.fold>.list{margin-top:10px}
       const box=el('div','confirm');
       box.append(el('p',null,pending.other?'Write your answer for Claude:':'Confirm your choice: '+pending.option));
       const ta=document.createElement('textarea');ta.placeholder=pending.other?'Your answer':'Optional note for Claude';ta.value=pending.note;ta.oninput=()=>{pending.note=ta.value};
+      ta.id='pending-answer';ta.owner=pending;
       box.append(ta);
       const row=el('div','btnrow');
       const ok=el('button','btn',pending.busy?'Saving…':'Confirm');ok.type='button';ok.disabled=pending.busy;ok.onclick=()=>answer(n);
@@ -303,7 +304,6 @@ details.fold>.list{margin-top:10px}
       row.append(ok,no);box.append(row);
       if(pending.error)box.append(el('p','err',pending.error));
       c.append(box);
-      if(pending.other)setTimeout(()=>ta.focus(),0);
     }
     const m=el('div','meta');const t=when(n.askedAt);
     if(n.askedAt)m.textContent='asked '+(t?ago(t):n.askedAt);
@@ -392,11 +392,21 @@ details.fold>.list{margin-top:10px}
   function render(){
     if(!got.needs||!got.jobs)return;
     repaint=false;
+    // Rendering replaces the answer box, so carry its focus and selection over.
+    const old=document.getElementById('pending-answer');
+    const held=old&&old===document.activeElement&&old.owner===pending
+      ?{start:old.selectionStart,end:old.selectionEnd,dir:old.selectionDirection,scroll:old.scrollTop}:null;
     projBar();
     const keep=x=>proj==='all'||projOf(x)===proj;
     const needsAll=needs, jobsAll=jobs;
     const needs_=needsAll.filter(keep), jobs_=jobsAll.filter(keep);
     renderLists(needs_,jobs_);
+    const ta=document.getElementById('pending-answer');
+    if(ta&&pending&&(held||pending.autofocus)){
+      ta.focus({preventScroll:!!held});
+      if(held){ta.setSelectionRange(held.start,held.end,held.dir);ta.scrollTop=held.scroll}
+    }
+    if(pending)pending.autofocus=false;
   }
   function renderLists(needs,jobs){
     const openNeeds=needs.filter(n=>n.status!=='answered')
