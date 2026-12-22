@@ -375,9 +375,23 @@ details.fold>.list{margin-top:10px}
   window.addEventListener('hashchange',()=>{const p=fromHash();if(p&&p!==proj)setProj(p)});
   const inProj=x=>proj==='all'||projOf(x)===proj;
   const projList=(n,j)=>[...new Set([...n,...j].map(projOf))].sort();
-  // Keep all jobs, but only rebuild when the visible rows or project list change.
-  const jobsTouchView=next=>proj==='all'? !same(next,jobs):
-    !same(next.filter(inProj),jobs.filter(inProj))||!same(projList(needs,next),projList(needs,jobs));
+  // Index each jobs snapshot once. Snapshots are replaced, never edited in place.
+  const jobsIdx=new WeakMap();
+  const byProj=list=>{
+    let m=jobsIdx.get(list);
+    if(!m){
+      m=new Map();
+      for(const x of list){const p=projOf(x),r=m.get(p);if(r)r.push(x);else m.set(p,[x])}
+      jobsIdx.set(list,m);
+    }
+    return m;
+  };
+  const projNames=m=>[...new Set([...needs.map(projOf),...m.keys()])].sort();
+  const jobsTouchView=next=>{
+    if(proj==='all')return !same(next,jobs);
+    const a=byProj(next),b=byProj(jobs);
+    return !same(a.get(proj)||[],b.get(proj)||[])||!same(projNames(a),projNames(b));
+  };
   function projBar(){
     const all=projList(needs,jobs);
     const box=$('proj');box.replaceChildren();
