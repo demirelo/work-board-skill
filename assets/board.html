@@ -373,8 +373,13 @@ details.fold>.list{margin-top:10px}
   proj=proj||'all';
   function setProj(p){proj=p;try{localStorage.setItem('wb-project',p)}catch(e){}render()}
   window.addEventListener('hashchange',()=>{const p=fromHash();if(p&&p!==proj)setProj(p)});
+  const inProj=x=>proj==='all'||projOf(x)===proj;
+  const projList=(n,j)=>[...new Set([...n,...j].map(projOf))].sort();
+  // Keep all jobs, but only rebuild when the visible rows or project list change.
+  const jobsTouchView=next=>proj==='all'? !same(next,jobs):
+    !same(next.filter(inProj),jobs.filter(inProj))||!same(projList(needs,next),projList(needs,jobs));
   function projBar(){
-    const all=[...new Set([...needs,...jobs].map(projOf))].sort();
+    const all=projList(needs,jobs);
     const box=$('proj');box.replaceChildren();
     if(all.length<2&&proj==='all')return;
     box.append(el('span','lab','Show'));
@@ -400,7 +405,7 @@ details.fold>.list{margin-top:10px}
     const held=old&&old===document.activeElement&&old.owner===pending
       ?{start:old.selectionStart,end:old.selectionEnd,dir:old.selectionDirection,scroll:old.scrollTop}:null;
     projBar();
-    const keep=x=>proj==='all'||projOf(x)===proj;
+    const keep=inProj;
     const needsAll=needs, jobsAll=jobs;
     const needs_=needsAll.filter(keep), jobs_=jobsAll.filter(keep);
     renderLists(needs_,jobs_);
@@ -454,7 +459,7 @@ details.fold>.list{margin-top:10px}
     try{comments=await window.claude.use('comments')}catch(e){comments=null}
     const onErr=e=>{clearTimeout(timer);$('stamp').textContent='The board data could not load ('+(e&&e.code||'error')+').';repaint=true};
     const onNeeds=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);const next=s.docs.map(d=>({...d.data(),id:d.id}));if(got.needs&&!repaint&&same(next,needs))return;needs=next;got.needs=true;render()};
-    const onJobs=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);const next=s.docs.map(d=>({...d.data(),id:d.id}));if(got.jobs&&!repaint&&same(next,jobs))return;jobs=next;got.jobs=true;render()};
+    const onJobs=s=>{if(!s.metadata||!s.metadata.fromCache)clearTimeout(timer);const next=s.docs.map(d=>({...d.data(),id:d.id}));const draw=!got.jobs||repaint||jobsTouchView(next);jobs=next;got.jobs=true;if(draw)render()};
     const onBoard=d=>{const b=d.exists?d.data():{};if(b.title){$('title').textContent=b.title;document.title=b.title}if(b.subtitle)$('subtitle').textContent=b.subtitle};
     const onMeta=d=>{meta=d.exists?d.data():null;beat()};
     // A live subscription can die silently after sleep or a network change, so new
