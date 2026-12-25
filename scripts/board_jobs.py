@@ -6,13 +6,14 @@ out_dir), then run:
 
     python3 -I board_jobs.py lint --dir <out_dir>/jobs --me <your session id> [--prefix <project>]
 
-It prints JSON and exits 1 when any job has a problem:
+It prints JSON and exits 1 when any job has a problem, or 2 for bad input:
   unknown_stage   stage not in the schema (the page files it in the wrong group)
   future_time     updatedAt ahead of the clock (a guessed time)
   stale           open and not updated for 12 h to 7 days
   abandoned       open and not updated for 7 days or more
   no_owner        no sessionId, so no session will ever close it
   no_last_change  no lastChange line, so the user cannot see what changed
+  unreadable      files that hold no JSON object: read the jobs again
   mine            your own jobs with any problem: fix them now
   sweep_card      abandoned jobs of other sessions and ownerless stale jobs:
                   put them on one needs card, never close them silently
@@ -84,12 +85,19 @@ def lint(jobs, me, now, prefixes=None):
 
 
 def load(d):
-    jobs = []
+    """Return the jobs, and the names of the files that hold no readable job."""
+    jobs, unreadable = [], []
     for f in sorted(Path(d).glob("*.json")):
-        doc = json.loads(f.read_text())
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            doc = None
+        if not isinstance(doc, dict):
+            unreadable.append(f.name)
+            continue
         data = doc.get("data") if isinstance(doc.get("data"), dict) else doc
-        jobs.append(dict(data, id=doc.get("id") or data.get("id") or f.stem))
-    return jobs
+        jobs.append(dict(data, id=str(doc.get("id") or data.get("id") or f.stem)))
+    return jobs, unreadable
 
 
 def main(argv=None):
@@ -102,7 +110,17 @@ def main(argv=None):
     lp.add_argument("--now", default=None)
     a = ap.parse_args(argv)
     now = parse_time(a.now) if a.now else datetime.now(timezone.utc)
-    out = lint(load(a.dir), a.me, now, {p.lower() for p in a.prefix} or None)
+    if now is None:
+        print(f"--now is not an ISO time: {a.now}", file=sys.stderr)
+        return 2
+    # Without this, a mistyped folder looks like a board with no problems.
+    if not Path(a.dir).is_dir():
+        print(f"not a directory: {a.dir}", file=sys.stderr)
+        return 2
+    jobs, unreadable = load(a.dir)
+    out = lint(jobs, a.me, now, {p.lower() for p in a.prefix} or None)
+    out["unreadable"] = unreadable
+    out["problems"] += len(unreadable)
     print(json.dumps(out, indent=1))
     return 1 if out["problems"] else 0
 

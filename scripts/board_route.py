@@ -21,6 +21,8 @@ take each card's `version` from the ArtifactData result for `if_version`.
   wait     another session's cards, answered less than --grace minutes ago
   forward  another session's cards past the grace time: tell the owner
   unowned  cards with no owner that this session has no claim to
+  unreadable  files that hold no card: an answer can be in them, so read
+              the board again into a new out_dir
 
 Exit code 0 always for a valid run; 2 for bad input.
 """
@@ -109,16 +111,19 @@ def classify(card, me, names, prefixes, now, grace):
     return "forward", "owner did not pick it up"
 
 
-def load_cards(folder):
+def load_cards(folder, unreadable=None):
+    """Read the cards. Names of files that hold no card go in `unreadable`."""
+    unreadable = [] if unreadable is None else unreadable
     cards = []
     for path in sorted(Path(folder).glob("*.json")):
         try:
-            doc = json.loads(path.read_text())
+            doc = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            doc = None
+        if not isinstance(doc, dict):
+            unreadable.append(path.name)
             continue
         data = doc.get("data") if isinstance(doc.get("data"), dict) else doc
-        if not isinstance(data, dict):
-            continue
         card = dict(data)
         card.setdefault("id", path.stem)
         cards.append(card)
@@ -229,7 +234,10 @@ def main(argv=None, env=os.environ):
     if now is None:
         print(f"--now is not an ISO time: {args.now}", file=sys.stderr)
         return 2
-    print(json.dumps(route(load_cards(args.dir), me, names, prefixes, now, args.grace), indent=1))
+    unreadable = []
+    out = route(load_cards(args.dir, unreadable), me, names, prefixes, now, args.grace)
+    out["unreadable"] = unreadable
+    print(json.dumps(out, indent=1))
     return 0
 
 

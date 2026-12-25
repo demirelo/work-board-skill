@@ -124,6 +124,8 @@ page marks it "No session".
 - Use a new empty `out_dir` for every read (`mktemp -d` in your scratch
   folder). An old folder still holds cards that are already done, and you
   would act on them twice; `route` refuses a folder with mixed reads.
+- If `route` or `lint` lists files under `unreadable`, read the board again
+  into a new empty `out_dir`. An answer can be in one of them.
 
 **Claim, then act.** Before you start work on an answer, write `claimedBy`
 (your id) and `claimedAt` with `if_version`. If the write fails, another
