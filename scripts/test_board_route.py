@@ -151,6 +151,14 @@ class Cli(unittest.TestCase):
         self.assertEqual(br.my_id(None, {"CLAUDE_CODE_HOST_SESSION_ID": "local_x",
                                          "CLAUDE_CODE_SESSION_ID": "y"}), "local_x")
 
+    def test_unreadable_files_are_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "acme-a.json").write_text("{broken")
+            Path(tmp, "acme-b.json").write_text("[]")
+            unreadable = []
+            self.assertEqual(br.load_cards(tmp, unreadable), [])
+            self.assertEqual(unreadable, ["acme-a.json", "acme-b.json"])
+
     def test_reused_folder_is_refused(self):
         import os
         with tempfile.TemporaryDirectory() as tmp:

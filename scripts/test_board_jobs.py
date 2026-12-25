@@ -99,6 +99,26 @@ class Cli(unittest.TestCase):
                                 "--me", ME, "--now", "2026-11-30T12:00:00Z"], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_unreadable_file_is_a_problem_and_other_jobs_are_still_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "p-a.json").write_text(json.dumps(job("p-a", stage="running")))
+            (Path(d) / "p-b.json").write_text("{broken")
+            (Path(d) / "p-c.json").write_text("[]")
+            r = subprocess.run([sys.executable, "-I", str(HERE / "board_jobs.py"), "lint", "--dir", d,
+                                "--me", ME, "--now", "2026-11-30T12:00:00Z"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stderr)
+            out = json.loads(r.stdout)
+            self.assertEqual(out["unreadable"], ["p-b.json", "p-c.json"])
+            self.assertEqual(ids(out, "unknown_stage"), ["p-a"])
+            self.assertEqual(out["problems"], 3)
+
+    def test_missing_folder_and_bad_time_are_errors_not_a_clean_board(self):
+        with tempfile.TemporaryDirectory() as d:
+            for args in (["--dir", d + "/missing"], ["--dir", d, "--now", "yesterday"]):
+                r = subprocess.run([sys.executable, "-I", str(HERE / "board_jobs.py"), "lint", *args],
+                                   capture_output=True, text=True)
+                self.assertEqual((r.returncode, r.stdout), (2, ""), r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
